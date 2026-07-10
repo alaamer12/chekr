@@ -1,14 +1,57 @@
 import { mergeConfig } from "./merge-config.js";
 import { pickDefined } from "./pick-defined.js";
 
+/** Fields intentionally inherited by nested checkers. */
+export const SUB_CHECKER_INHERITABLE_FIELDS = [
+  "include",
+  "exclude",
+  "gitignore",
+  "extensions",
+  "scope",
+  "ignoreMarker",
+  "bail",
+  "concurrency",
+];
+
+/**
+ * Normalize a rule's declared config defaults to plain runtime values.
+ * Descriptor entries (`{ default, description }`) collapse to their `default`.
+ * @param {Record<string, unknown> | undefined} ruleConfig
+ * @returns {Record<string, unknown>}
+ */
+function normalizeRuleDefaults(ruleConfig) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  if (!ruleConfig || typeof ruleConfig !== "object") return out;
+  for (const [key, value] of Object.entries(ruleConfig)) {
+    out[key] =
+      value && typeof value === "object" && !Array.isArray(value) && "default" in value
+        ? /** @type {{ default: unknown }} */ (value).default
+        : value;
+  }
+  return out;
+}
+
+/**
+ * Coerce a value to a plain constants object, or `{}` otherwise.
+ * @param {unknown} value
+ * @returns {Record<string, unknown>}
+ */
+function asConstants(value) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? /** @type {Record<string, unknown>} */ (value)
+    : {};
+}
+
 /**
  * Resolve per-step config from global defaults, step overrides, and CLI patch.
  * @param {Record<string, unknown>} global
  * @param {Record<string, unknown>} step
  * @param {Record<string, unknown>} [cliStepPatch]
+ * @param {Record<string, unknown>} [ruleConfig] Rule-declared config defaults.
  * @returns {Record<string, unknown>}
  */
-export function resolveStepConfig(global, step, cliStepPatch = {}) {
+export function resolveStepConfig(global, step, cliStepPatch = {}, ruleConfig = {}) {
   const stepPart = step ?? {};
 
   const globalInclude = global.include;
@@ -33,7 +76,31 @@ export function resolveStepConfig(global, step, cliStepPatch = {}) {
     concurrency: stepPart.concurrency !== undefined ? stepPart.concurrency : global.concurrency,
     options: stepPart.options,
     optimize: stepPart.optimize,
+    parallel_family: stepPart.parallel_family,
+    subCheckers: stepPart.subCheckers,
   });
 
-  return mergeConfig(resolved, pickDefined(cliStepPatch));
+  const merged = mergeConfig(resolved, pickDefined(cliStepPatch));
+
+  // Per-step configurable constants, isolated by step id.
+  // Precedence: rule defaults < chekr.config.js step.config < CLI overrides.
+  const id = /** @type {string | undefined} */ (stepPart.id);
+  const cliOverrides = id && global.stepConfigsById ? asConstants(global.stepConfigsById[id]) : {};
+  merged.config = {
+    ...normalizeRuleDefaults(ruleConfig),
+    ...asConstants(stepPart.config),
+    ...asConstants(cliStepPatch.config),
+    ...cliOverrides,
+  };
+
+  return merged;
+}
+
+/** Resolve a child from parent values using an explicit inheritance allowlist. */
+export function resolveSubCheckerConfig(parent, child) {
+  const inherited = {};
+  for (const field of SUB_CHECKER_INHERITABLE_FIELDS) {
+    if (parent[field] !== undefined) inherited[field] = parent[field];
+  }
+  return resolveStepConfig(inherited, { ...inherited, ...child });
 }

@@ -15,6 +15,7 @@ const SCAN_MODES = ["full", "changed", "staged"];
 
 /** @type {RegExp} */
 const CHECK_ID_PATTERN = /^check_[a-z][a-z0-9_]*$/;
+const MAX_SUB_CHECKER_DEPTH = 5;
 
 /**
  * @param {unknown} value
@@ -70,7 +71,7 @@ function assertStringArray(value, path) {
  * @param {unknown} step
  * @param {string} path
  */
-function validateStepConfig(step, path) {
+function validateStepConfig(step, path, depth = 0, siblingIds = new Set()) {
   if (!step || typeof step !== "object" || Array.isArray(step)) {
     throw new ConfigError("Step must be an object", path);
   }
@@ -82,6 +83,13 @@ function validateStepConfig(step, path) {
   }
 
   assertCheckId(record.id, `${path}.id`);
+  if (siblingIds.has(record.id)) {
+    throw new ConfigError(`Duplicate checker id "${record.id}"`, `${path}.id`);
+  }
+  siblingIds.add(record.id);
+  if (depth > MAX_SUB_CHECKER_DEPTH) {
+    throw new ConfigError(`Nested checkers may not exceed depth ${MAX_SUB_CHECKER_DEPTH}`, path);
+  }
 
   if (record.step !== undefined) {
     const stepNumber = record.step;
@@ -137,6 +145,19 @@ function validateStepConfig(step, path) {
     (typeof record.options !== "object" || record.options === null || Array.isArray(record.options))
   ) {
     throw new ConfigError("options must be an object", `${path}.options`);
+  }
+
+  if (record.parallel_family !== undefined) {
+    assertBoolean(record.parallel_family, `${path}.parallel_family`);
+  }
+  if (record.subCheckers !== undefined) {
+    if (!Array.isArray(record.subCheckers)) {
+      throw new ConfigError("subCheckers must be an array", `${path}.subCheckers`);
+    }
+    const childIds = new Set();
+    record.subCheckers.forEach((child, index) => {
+      validateStepConfig(child, `${path}.subCheckers[${index}]`, depth + 1, childIds);
+    });
   }
 }
 

@@ -6,12 +6,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgv } from "./argv/parse-argv.js";
 import { fixCommand } from "./commands/fix.js";
 import { initCommand } from "./commands/init.js";
-import { listCommand } from "./commands/list.js";
-import { runCommand } from "./commands/run.js";
-import { validateCommand } from "./commands/validate.js";
-import { publishCommand } from "./commands/publish.js";
 import { installCommand } from "./commands/install.js";
+import { listCommand } from "./commands/list.js";
 import { pruneCommand } from "./commands/prune.js";
+import { publishCommand } from "./commands/publish.js";
+import { runCommand } from "./commands/run.js";
+import { detailsCommand, listStepCommand } from "./commands/step.js";
+import { validateCommand } from "./commands/validate.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
@@ -33,7 +34,23 @@ Commands:
              Usage: chekr install <check-id> [--force]
   fix        Run fixers (not yet implemented)
   prune      Delete the cache entirely or for a specific step
-             Usage: chekr prune <step-number | check-id | "all">
+             Usage: chekr prune <selector | "all">
+  --details  Show a step's details and its configurable constants
+             Usage: chekr --details <selector>
+  step list  List all steps with inline descriptions and configuration values
+
+Step selectors:
+  A <selector> targets one step by its id (check_raw_colors), its bare id
+  (raw_colors), its name (raw-colors), or its step number (6). Accepted by
+  --only / --skip / --steps / --disable / --enable, prune, and --details.
+
+Per-step config overrides:
+  Rules may declare tunable constants; override one step's value for a single
+  run with --<selector>.<KEY>=<value>, e.g.:
+    chekr run --check_raw_colors.THRESHOLD=90 --6.WEIGHT=5
+  Same-named constants in different steps are overridden independently. Use a
+  JSON value for arrays/objects, e.g. --raw_colors.ALLOWED='["a","b"]'.
+  Run "chekr --details <selector>" to list a step's constants and defaults.
 
 Options:
   --config <file>         Config file path
@@ -53,11 +70,12 @@ Options:
   --fixes-dir <path>      Fixes directory
   --changed               Scan changed files only
   --staged                Scan staged files only
-  --skip <ids>            Comma-separated step IDs to skip
-  --only <ids>            Run only these step IDs
-  --steps <ids>           Override step order
-  --disable <id>          Disable a step
-  --enable <id>           Enable a step
+  --skip <sel>            Comma-separated step selectors to skip
+  --only <sel>            Run only these step selectors
+  --steps <sel>           Override step order (selectors)
+  --disable <sel>         Disable a step
+  --enable <sel>          Enable a step
+  --<sel>.<KEY>=<value>   Override a step's config constant for this run
   --keep-on               Skip the large-diff countdown and keep cache as-is
   --large-diff-threshold  File count above which a cross-commit diff triggers a
                           warning countdown (default: 20)
@@ -77,12 +95,17 @@ async function main() {
       return;
     }
 
+    const { command, flags, positionals } = parsed;
+
+    if (flags.details !== undefined) {
+      await detailsCommand(flags, positionals, cwd);
+      return;
+    }
+
     if (parsed.help) {
       printHelp();
       return;
     }
-
-    const { command, flags, positionals } = parsed;
 
     switch (command) {
       case "run":
@@ -108,6 +131,14 @@ async function main() {
         break;
       case "prune":
         await pruneCommand(flags, positionals, cwd);
+        break;
+      case "step":
+        if (positionals[0] !== "list") {
+          console.error("Usage: chekr step list");
+          process.exitCode = 1;
+          break;
+        }
+        await listStepCommand(flags, positionals.slice(1), cwd);
         break;
       default:
         console.error(`Unknown command: ${command}`);

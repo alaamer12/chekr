@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveStepConfig } from "../../src/lib/helpers/config/resolve-step-config.js";
+import {
+  resolveStepConfig,
+  resolveSubCheckerConfig,
+} from "../../src/lib/helpers/config/resolve-step-config.js";
 
 describe("resolveStepConfig", () => {
   const global = {
@@ -53,5 +56,17 @@ describe("resolveStepConfig", () => {
 
     expect(resolved.bail).toBe(false);
     expect(resolved.concurrency).toBe(8);
+  });
+
+  it("inherits only approved fields for sub-checkers", () => {
+    const resolved = resolveSubCheckerConfig(
+      { include: ["src/**/*"], extensions: [".js"], optimize: true, options: { parent: true } },
+      { id: "check_child", extensions: [".ts"] },
+    );
+
+    expect(resolved.include).toEqual(["src/**/*"]);
+    expect(resolved.extensions).toEqual([".ts"]);
+    expect(resolved.optimize).toBeUndefined();
+    expect(resolved.options).toBeUndefined();
   });
 });

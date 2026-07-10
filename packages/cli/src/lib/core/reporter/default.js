@@ -7,8 +7,9 @@ const DISPLAY_SKIP = new Set(["_files"]);
  * @param {string} name
  * @param {Array<Record<string, unknown>>} violations
  * @param {{ fullyCached?: boolean, skipped?: number, checked?: number, optimize?: boolean, meshSkippedPairs?: number }} [cacheInfo]
+ * @param {Array<{ id: string, status: string, violations: unknown[] }>} [children]
  */
-export function printStepResult(step, name, violations, cacheInfo = {}) {
+export function printStepResult(step, name, violations, cacheInfo = {}, children = []) {
   const dots = ".".repeat(Math.max(1, 50 - name.length));
 
   let cacheSuffix = "";
@@ -38,6 +39,10 @@ export function printStepResult(step, name, violations, cacheInfo = {}) {
   }
 
   console.log(`🔍 Step ${step}:  ${name} ${dots} ${status}`);
+  for (const child of children) {
+    const childStatus = child.status === "fail" ? fail("❌ FAIL") : pass("✅ PASS");
+    console.log(`   ↳ ${child.id} ${childStatus}${child.violations.length ? ` (${child.violations.length} violations)` : ""}`);
+  }
 }
 
 /**

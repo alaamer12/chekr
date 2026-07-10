@@ -4,6 +4,61 @@ import { parseArgsString, parsePositiveInt } from "../lib/helpers/index.js";
 /** @typedef {{ patch: Record<string, unknown>, actions: Record<string, boolean> }} CliParseResult */
 
 /**
+ * Coerce a raw CLI value into a typed config value.
+ * Order: boolean → number → JSON (array/object) → string.
+ * @param {string | boolean} raw
+ * @returns {unknown}
+ */
+export function coerceConfigValue(raw) {
+  if (typeof raw === "boolean") return raw;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  if (raw !== "" && !Number.isNaN(Number(raw))) return Number(raw);
+
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+    (trimmed.startsWith("{") && trimmed.endsWith("}"))
+  ) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      // Not valid JSON — fall back to the raw string.
+    }
+  }
+
+  return raw;
+}
+
+/**
+ * Extract selector-scoped per-step overrides from dotted flags
+ * (`--<selector>.<KEY>=<value>`) into a `{ [selector]: { [KEY]: value } }` map.
+ * The selector is split on the first dot so keys may themselves contain dots.
+ * @param {Record<string, string | boolean>} flags
+ * @returns {Record<string, Record<string, unknown>> | undefined}
+ */
+function collectStepConfigs(flags) {
+  /** @type {Record<string, Record<string, unknown>>} */
+  const stepConfigs = {};
+  let found = false;
+
+  for (const [name, value] of Object.entries(flags)) {
+    const dot = name.indexOf(".");
+    if (dot <= 0) continue;
+
+    const selector = name.slice(0, dot);
+    const key = name.slice(dot + 1);
+    if (key === "") continue; // malformed `--selector.=`
+
+    if (!stepConfigs[selector]) stepConfigs[selector] = {};
+    stepConfigs[selector][key] = coerceConfigValue(value);
+    found = true;
+  }
+
+  return found ? stepConfigs : undefined;
+}
+
+/**
  * Map parsed CLI flags to engine config patch and side-effect actions.
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
@@ -123,6 +178,11 @@ export function cliToConfigPatch(flags, positionals) {
   if (typeof flags["large-diff-threshold"] === "string") {
     const n = parseInt(flags["large-diff-threshold"], 10);
     if (!Number.isNaN(n) && n > 0) patch.largeDiffThreshold = n;
+  }
+
+  const stepConfigs = collectStepConfigs(flags);
+  if (stepConfigs) {
+    patch.stepConfigs = stepConfigs;
   }
 
   return { patch, actions };

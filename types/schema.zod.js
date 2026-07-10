@@ -18,6 +18,26 @@ const fileExtension = z.string().regex(/^\./, "must start with a dot");
 const positiveInt = z.number().int().positive();
 const ignoreMarker = z.string().min(1);
 
+/** @type {import("zod").ZodTypeAny} */
+const subCheckerConfigSchema = z.lazy(() => z.object({
+  id: checkId,
+  name: z.string().min(1).optional(),
+  description: z.string().optional(),
+  enabled: z.boolean().optional(),
+  config: z.record(z.unknown()).optional(),
+  include: z.array(globPattern).optional(),
+  exclude: z.array(globPattern).optional(),
+  gitignore: pathLike.nullable().optional(),
+  extensions: z.array(fileExtension).optional(),
+  scope: z.array(pathLike).optional(),
+  ignoreMarker: ignoreMarker.optional(),
+  bail: z.boolean().optional(),
+  concurrency: positiveInt.optional(),
+  options: z.record(z.unknown()).optional(),
+  parallel_family: z.boolean().optional(),
+  subCheckers: z.array(subCheckerConfigSchema).optional(),
+}));
+
 export const stepConfigSchema = z.object({
   id: checkId,
   step: positiveInt.optional(),
@@ -32,6 +52,8 @@ export const stepConfigSchema = z.object({
   bail: z.boolean().optional(),
   concurrency: positiveInt.optional(),
   options: z.record(z.unknown()).optional(),
+  parallel_family: z.boolean().optional(),
+  subCheckers: z.array(subCheckerConfigSchema).optional(),
 });
 
 export const chekrConfigSchema = z.object({
@@ -66,4 +88,4 @@ export const cliConfigPatchSchema = z.object({
 /** @typedef {z.infer<typeof chekrConfigSchema>} ChekrConfigInput */
 /** @typedef {z.infer<typeof stepConfigSchema>} StepConfigInput */
 
-export { checkId, fixId, pathLike, globPattern };
+export { checkId, fixId, pathLike, globPattern, subCheckerConfigSchema };

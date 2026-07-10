@@ -66,4 +66,24 @@ describe("validateConfig", () => {
   it("rejects non-object config", () => {
     expect(() => validateConfig(null)).toThrow(ConfigError);
   });
+
+  it("validates nested checkers and family settings", () => {
+    expect(
+      validateConfig({
+        steps: [{ id: "check_parent", parallel_family: true, subCheckers: [{ id: "check_child" }] }],
+      }),
+    ).toBeTruthy();
+  });
+
+  it("rejects duplicate sibling nested checkers with a path", () => {
+    try {
+      validateConfig({
+        steps: [{ id: "check_parent", subCheckers: [{ id: "check_child" }, { id: "check_child" }] }],
+      });
+      expect.fail("expected ConfigError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect(error.path).toBe("steps[0].subCheckers[1].id");
+    }
+  });
 });

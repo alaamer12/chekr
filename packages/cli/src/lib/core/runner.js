@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { chunk, resolveStepConfig, toAbsolute } from "../helpers/index.js";
+import { chunk, resolveStepConfig, resolveSubCheckerConfig, toAbsolute } from "../helpers/index.js";
 import { dim, fail, parseIgnoreDirectives, warn } from "../utils/index.js";
 import { isMeshResult } from "../utils/mesh-optimizer.js";
 import {
@@ -174,7 +174,7 @@ export async function prepareStep({
   stepNumber = 1,
 }) {
   const stepOverrides = check.config ?? { id: check.id };
-  const resolved = resolveStepConfig(globalConfig, stepOverrides, cliStepPatch);
+  const resolved = resolveStepConfig(globalConfig, stepOverrides, cliStepPatch, check.ruleConfig);
   const cwd = /** @type {string} */ (globalConfig.cwd ?? process.cwd());
   const optimize = resolved.optimize === true;
   const stepNum = check.step ?? stepNumber;
@@ -322,6 +322,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
         cachedViolations,
         cwd,
         stepConfig: resolved,
+        config: resolved.config ?? {},
         checkId: check.id,
         report: (v) => {
           violations.push(...normalizeViolations(v, { checkId: check.id, step: stepNum }));
@@ -403,6 +404,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
   const context = {
     ignoreMarker: resolved.ignoreMarker,
     options: resolved.options ?? {},
+    config: resolved.config ?? {},
     cwd,
     stepConfig: resolved,
     report: (v) => {
@@ -588,6 +590,85 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
 }
 
 /**
+ * Execute a configured checker family and aggregate child results.
+ * @param {PreparedStep} prepared
+ * @param {Record<string, unknown>} globalConfig
+ * @param {import('./git/git-service.js').GitContext | null} gitContext
+ * @param {import('./loader.js').LoadedCheck[]} checks
+ * @returns {Promise<StepResult>}
+ */
+async function executeFamily(prepared, globalConfig, gitContext, checks) {
+  const children = Array.isArray(prepared.resolvedConfig.subCheckers)
+    ? prepared.resolvedConfig.subCheckers
+    : [];
+  if (children.length === 0) {
+    const parent = await executeStep(prepared, globalConfig, gitContext);
+    return { ...parent, parentId: null, depth: 0, children: [] };
+  }
+
+  const childParams = children.map((childConfig, index) => {
+    const child = checks.find((candidate) => candidate.id === childConfig.id);
+    if (!child) throw new Error(`Configured sub-checker ${childConfig.id} was not loaded`);
+    return {
+      check: { ...child, config: resolveSubCheckerConfig(prepared.resolvedConfig, childConfig) },
+      globalConfig,
+      gitContext,
+      modifiedPaths: prepared.modifiedPaths,
+      stepNumber: prepared.stepNum,
+      index,
+    };
+  });
+
+  /** @type {StepResult[]} */
+  const childResults = [];
+  /** @type {StepResult} */
+  let parent;
+  if (prepared.resolvedConfig.parallel_family === true) {
+    const parentPromise = executeStep(prepared, globalConfig, gitContext);
+    const childPromises = childParams.map(async (params) => {
+      const childPrepared = await prepareStep(params);
+      return executeStep(childPrepared, globalConfig, gitContext);
+    });
+    const [parent, ...settledChildren] = await Promise.all([parentPromise, ...childPromises]);
+    childResults.push(...settledChildren);
+    return {
+      ...parent,
+      status: [parent, ...childResults].some((result) => result.status === "fail") ? "fail" : "pass",
+      violations: [parent, ...childResults].flatMap((result) => result.violations),
+      parentId: null,
+      depth: 0,
+      children: childResults.map((result) => ({ ...result, parentId: prepared.check.id, depth: 1, children: [] })),
+    };
+  } else {
+    parent = await executeStep(prepared, globalConfig, gitContext);
+    for (const params of childParams) {
+      const childPrepared = await prepareStep(params);
+      const childResult = await executeStep(childPrepared, globalConfig, gitContext);
+      childResults.push(childResult);
+      if (childResult.status === "fail" && (childPrepared.resolvedConfig.bail ?? globalConfig.bail) !== false) {
+        break;
+      }
+    }
+  }
+
+  const normalizedChildren = childResults.map((result) => ({
+    ...result,
+    parentId: prepared.check.id,
+    depth: 1,
+    children: [],
+  }));
+  const violations = [...parent.violations, ...normalizedChildren.flatMap((result) => result.violations)];
+  return {
+    ...parent,
+    status: violations.length > 0 ? "fail" : "pass",
+    violations,
+    parentId: null,
+    depth: 0,
+    children: normalizedChildren,
+  };
+}
+
+/**
  * Run all steps with bail support.
  * @param {object} params
  * @param {import('./loader.js').LoadedCheck[]} params.checks
@@ -720,9 +801,9 @@ export async function runSteps({ checks, globalConfig }) {
     _activeGitContext = gitContext;
 
     for (const prepared of preparedSteps) {
-      const result = await executeStep(prepared, globalConfig, gitContext);
+      const result = await executeFamily(prepared, globalConfig, gitContext, checks);
 
-      printStepResult(result.step, result.name, result.violations, result.cacheInfo);
+      printStepResult(result.step, result.name, result.violations, result.cacheInfo, result.children);
       results.push(result);
 
       const bail = prepared.resolvedConfig.bail ?? globalConfig.bail;

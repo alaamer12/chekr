@@ -1,4 +1,14 @@
-const COMMANDS = new Set(["run", "fix", "list", "validate", "init", "install", "publish", "prune"]);
+const COMMANDS = new Set([
+  "run",
+  "fix",
+  "list",
+  "validate",
+  "init",
+  "install",
+  "publish",
+  "prune",
+  "step",
+]);
 
 /** Flags that take no value (--verbose, --help, etc.). */
 const BOOLEAN_FLAGS = new Set([

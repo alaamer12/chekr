@@ -8,6 +8,10 @@ export function reportCompact(result) {
     const icon = step.status === "fail" ? fail("F") : pass("P");
     const count = step.violations.length > 0 ? ` (${step.violations.length})` : "";
     console.log(`${icon} ${step.step}. ${step.name}${count}`);
+    for (const child of step.children ?? []) {
+      const childIcon = child.status === "fail" ? fail("F") : pass("P");
+      console.log(`  ${childIcon} ↳ ${child.id}${child.violations.length ? ` (${child.violations.length})` : ""}`);
+    }
   }
 
   const totalViolations = result.violations?.length ?? 0;

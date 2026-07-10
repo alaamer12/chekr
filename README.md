@@ -89,6 +89,29 @@ export default {
 
 Install types for editor support: `npm install -D @chekr/types`
 
+### Sub-checker families
+
+A step can declare nested checks using existing checker IDs. Children inherit selected
+file-selection and runtime fields (`include`, `exclude`, `extensions`, `scope`, and
+related settings); child values override inherited values. Fields such as `optimize`
+are intentionally not inherited.
+
+```js
+steps: [{
+  id: "check_architecture",
+  extensions: [".js", ".ts"],
+  subCheckers: [
+    { id: "check_import_boundaries" },
+    { id: "check_layer_names", scope: ["src"] },
+  ],
+}]
+```
+
+By default the parent runs first, followed by children in declaration order. Set
+`parallel_family: true` on the parent to start the complete family together; all
+members settle and their violations are aggregated. Reports retain each child ID,
+its `parentId`, and nested progress context.
+
 ### Inline ignore directives
 
 Suppress a matching step on one line with `// @chekr-ignore <selector>`:

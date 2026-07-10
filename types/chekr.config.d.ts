@@ -55,6 +55,25 @@ declare module "chekr" {
   export type StepOptions = Record<string, unknown>;
   export type Severity = "error" | "warning" | "info";
 
+  export interface SubCheckerConfig {
+    id: CheckId;
+    name?: NonEmptyString;
+    description?: string;
+    enabled?: boolean;
+    config?: StepConstants;
+    include?: GlobPattern[];
+    exclude?: GlobPattern[];
+    gitignore?: GitignorePath;
+    extensions?: FileExtension[];
+    scope?: ScopePrefix[];
+    ignoreMarker?: IgnoreMarker;
+    bail?: boolean;
+    concurrency?: PositiveInt;
+    options?: StepOptions;
+    parallel_family?: boolean;
+    subCheckers?: SubCheckerConfig[];
+  }
+
   /** 
    * A specific occurrence of a violation in a file.
    * Useful for repo-level checks that find relationships between multiple points.
@@ -111,12 +130,25 @@ declare module "chekr" {
 
   // ── Config ─────────────────────────────────────────────────────────────────
 
+  /**
+   * A rule-configurable constant. Either a bare default value or a descriptor
+   * carrying a default plus documentation surfaced by `chekr step <selector>`.
+   */
+  export type RuleConfigEntry = unknown | { default: unknown; description?: string };
+
+  /** Rule-declared configurable constants (rule defaults or step overrides). */
+  export type StepConstants = Record<string, unknown>;
+
   /** Per-step overrides; unset fields inherit from {@link ChekrConfig}. */
   export interface StepConfig {
     id: CheckId;
+    /** Human-friendly step name (also a valid selector). */
+    name?: NonEmptyString;
     step?: PositiveInt;
     description?: string;
     enabled?: boolean;
+    /** Overrides for the rule's declared configurable constants. */
+    config?: StepConstants;
     include?: GlobPattern[];
     exclude?: GlobPattern[];
     gitignore?: GitignorePath;
@@ -126,6 +158,8 @@ declare module "chekr" {
     bail?: boolean;
     concurrency?: PositiveInt;
     options?: StepOptions;
+    parallel_family?: boolean;
+    subCheckers?: SubCheckerConfig[];
   }
 
   /** Loaded from `chekr.config.js` at project root. */
@@ -183,6 +217,11 @@ declare module "chekr" {
     stepOrder?: CheckId[];
     disable?: CheckId[];
     enable?: CheckId[];
+    /**
+     * Selector-scoped per-step constant overrides parsed from
+     * `--<selector>.<KEY>=<value>` flags, keyed by the raw selector.
+     */
+    stepConfigs?: Record<string, StepConstants>;
     cwd?: PathLike;
     loadFileConfig?: boolean;
   }
@@ -228,6 +267,12 @@ declare module "chekr" {
   export interface RunContext {
     ignoreMarker: IgnoreMarker;
     options: StepOptions;
+    /**
+     * Resolved, step-isolated configurable constants for this step.
+     * Precedence: rule `config` default < `chekr.config.js` `steps[].config`
+     * < CLI `--<selector>.<KEY>=<value>`.
+     */
+    config: StepConstants;
     cwd: PathLike;
     stepConfig: StepConfig & ChekrConfig;
     /** 

@@ -1,3 +1,4 @@
+import { resolveStepSelector } from "../helpers/index.js";
 import { loadConfig } from "./config/load-config.js";
 import { resolveConfig } from "./config/resolve-config.js";
 import { loadChecks, resolveStepOrder } from "./loader.js";
@@ -29,6 +30,11 @@ export async function run(inputConfig = {}) {
   const checksDir = /** @type {string} */ (globalConfig.checksDir) ?? "./.chekr/checks";
   const checks = await loadChecks(checksDir, cwd);
   const ordered = resolveStepOrder(checks, globalConfig);
+
+  // Resolve CLI `--<selector>.<KEY>` overrides to canonical check ids so the
+  // per-step merge can look them up by id, isolated from same-named keys
+  // declared in other steps.
+  globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks);
 
   const stepResults = await runSteps({
     checks: ordered,
@@ -62,6 +68,34 @@ export async function run(inputConfig = {}) {
   }
 
   return result;
+}
+
+/**
+ * Resolve selector-keyed CLI step overrides to a map keyed by canonical id.
+ * When two selectors resolve to the same id, later ones win (shallow-merged).
+ * @param {unknown} stepConfigs
+ * @param {import('./loader.js').LoadedCheck[]} checks
+ * @returns {Record<string, Record<string, unknown>>}
+ */
+function resolveStepConfigsById(stepConfigs, checks) {
+  /** @type {Record<string, Record<string, unknown>>} */
+  const byId = {};
+  if (!stepConfigs || typeof stepConfigs !== "object") return byId;
+
+  for (const [selector, values] of Object.entries(
+    /** @type {Record<string, Record<string, unknown>>} */ (stepConfigs),
+  )) {
+    const id = resolveStepSelector(selector, checks);
+    if (!id) {
+      console.warn(
+        `\x1b[33m⚠️  Warning: --${selector}.* override targets unknown step "${selector}" (ignored).\x1b[0m`,
+      );
+      continue;
+    }
+    byId[id] = { ...(byId[id] ?? {}), ...values };
+  }
+
+  return byId;
 }
 
 function deduplicateDiagnostics(diagnostics) {

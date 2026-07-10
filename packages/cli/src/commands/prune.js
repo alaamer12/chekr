@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
 import { ENGINE_DEFAULTS, loadConfig, resolveConfig } from "../lib/core/engine.js";
 import { loadChecks, resolveStepOrder } from "../lib/core/loader.js";
-import { toAbsolute } from "../lib/helpers/index.js";
+import { resolveStepSelector, toAbsolute } from "../lib/helpers/index.js";
 import { pass, warn, fail } from "../lib/utils/index.js";
 
 /**
@@ -47,26 +47,24 @@ export async function pruneCommand(flags, positionals, cwd) {
     return;
   }
 
+  // Resolve the target (id | name | number) to a canonical check id.
   let targetCheckId = target;
-  const targetStepNumber = parseInt(target, 10);
-
-  // If the target is a number, we need to load the checks to find the corresponding check ID
-  if (!Number.isNaN(targetStepNumber) && fileConfig) {
+  if (fileConfig) {
     const resolvedConfig = resolveConfig(fileConfig, patch, { cwd });
     const checksDir = /** @type {string} */ (resolvedConfig.checksDir ?? "./.chekr/checks");
     try {
       const checks = await loadChecks(checksDir, cwd);
       const ordered = resolveStepOrder(checks, resolvedConfig);
-      const check = ordered.find((c) => c.step === targetStepNumber);
-      if (check) {
-        targetCheckId = check.id;
-      } else {
-        console.log(fail(`Error: No active check found for step number ${targetStepNumber}.`));
+      const resolvedId = resolveStepSelector(target, ordered);
+      if (resolvedId) {
+        targetCheckId = resolvedId;
+      } else if (!ordered.some((c) => c.id === target)) {
+        console.log(fail(`Error: No active check found for selector "${target}".`));
         process.exitCode = 1;
         return;
       }
     } catch (err) {
-      console.log(fail(`Failed to load checks to resolve step number: ${err.message}`));
+      console.log(fail(`Failed to load checks to resolve selector: ${err.message}`));
       process.exitCode = 1;
       return;
     }

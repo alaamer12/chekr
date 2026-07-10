@@ -101,6 +101,9 @@ function formatTextReport(result, config) {
     const status = step.status === "pass" ? "PASS" : "FAIL";
     const dots = ".".repeat(Math.max(1, 40 - step.name.length));
     lines.push(`Step ${step.step}: ${step.name} ${dots} ${status}`);
+    for (const child of step.children ?? []) {
+      lines.push(`  ↳ ${child.id} ${child.status === "pass" ? "PASS" : "FAIL"}`);
+    }
 
     if (step.status === "fail" && step.violations.length > 0) {
       lines.push("");

@@ -4,6 +4,7 @@ let _progressActive = false;
 let _lastRenderTime = 0;
 let _activeStepName = "";
 let _meshActive = false;
+let _familyContext = "";
 
 /**
  * @param {string} stepName
@@ -12,6 +13,11 @@ let _meshActive = false;
 export function setProgressContext(stepName, meshActive = false) {
   _activeStepName = stepName;
   _meshActive = meshActive;
+}
+
+/** @param {string} context */
+export function setFamilyProgressContext(context) {
+  _familyContext = context;
 }
 
 /**
@@ -30,6 +36,7 @@ export function renderProgress(done, total, stepName = "") {
   const bar = "\u2588".repeat(filled) + "\u2591".repeat(20 - filled);
 
   let shortName = stepName || _activeStepName;
+  if (_familyContext) shortName = `${_familyContext}/${shortName}`;
   if (shortName.length > 12) {
     shortName = shortName.replace(/^check[-_]/, "").substring(0, 12);
   }
@@ -52,4 +59,5 @@ export function clearProgress() {
     readline.cursorTo(process.stdout, 0);
     _progressActive = false;
   }
+  _familyContext = "";
 }
