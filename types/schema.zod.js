@@ -56,6 +56,8 @@ export const chekrConfigSchema = z.object({
 
 export const cliConfigPatchSchema = z.object({
   scanMode: z.enum(["full", "changed", "staged"]).optional(),
+  include: z.array(globPattern).optional(),
+  exclude: z.array(globPattern).optional(),
   skip: z.array(checkId).optional(),
   only: z.array(checkId).optional(),
   concurrency: positiveInt.optional(),

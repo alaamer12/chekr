@@ -37,10 +37,15 @@ export async function run(inputConfig = {}) {
 
   const passed = stepResults.every((s) => s.status === "pass");
   const violations = stepResults.flatMap((s) => s.violations || []);
+  const suppressedFindings = stepResults.flatMap((s) => s.suppressedFindings || []);
+  const diagnostics = deduplicateDiagnostics(stepResults.flatMap((s) => s.diagnostics || []));
 
   const result = {
     passed,
     violations,
+    suppressedFindings,
+    ignoredFiles: [],
+    diagnostics,
     steps: stepResults,
     meta: {
       timestamp: new Date().toISOString(),
@@ -57,6 +62,22 @@ export async function run(inputConfig = {}) {
   }
 
   return result;
+}
+
+function deduplicateDiagnostics(diagnostics) {
+  const seen = new Set();
+  return diagnostics.filter((diagnostic) => {
+    const key = [
+      diagnostic.code,
+      diagnostic.file,
+      diagnostic.line,
+      diagnostic.column,
+      diagnostic.message,
+    ].join("\u0000");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export { ENGINE_DEFAULTS } from "./config/defaults.js";

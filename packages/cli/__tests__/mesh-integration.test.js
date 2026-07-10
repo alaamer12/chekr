@@ -10,11 +10,24 @@ vi.mock("../src/lib/core/scanner.js", () => ({
   scanFiles: vi.fn(),
 }));
 
+let mockCachePayload = {
+  meta: { head: "deadbeef", branch: "main" },
+  files: {
+    "src/clean.js": "hash-clean",
+    "src/with-todo.js": "hash-todo",
+    ".mesh-test-tmp/c.js": "hash-c",
+  },
+  violations: [],
+};
+
 vi.mock("../src/lib/core/git/diff-cache.js", async (importOriginal) => {
   const actual = await importOriginal();
+
   return {
     ...actual,
-    loadStepCache: vi.fn(),
+    loadStepCache: vi.fn(async () => mockCachePayload),
+    findStepCacheByCommit: vi.fn(async () => mockCachePayload),
+    findMostRecentStepCache: vi.fn(async () => mockCachePayload),
     saveStepCache: vi.fn().mockResolvedValue(undefined),
   };
 });
@@ -74,6 +87,9 @@ function stepCachePayload(files, violations = []) {
 beforeAll(async () => {
   await mkdir(TEMP_DIR, { recursive: true });
   await writeFile(path.join(TEMP_DIR, "c.js"), "export const c = 1;\n");
+
+  const cacheDir = path.join(FIXTURE, ".chekr-cache", gitContext.head, "steps");
+  await mkdir(cacheDir, { recursive: true });
 });
 
 afterAll(async () => {
@@ -148,15 +164,13 @@ describe("mesh optimization via runStep", () => {
   });
 
   it("restores cached pair violations via mesh.complete when files are unmodified", async () => {
-    vi.mocked(loadStepCache).mockResolvedValue(
-      stepCachePayload(
-        {
-          "src/clean.js": "hash-clean",
-          "src/with-todo.js": "hash-todo",
-          [MODIFIED_FILE]: "hash-c",
-        },
-        [{ message: "dup", _files: ["src/clean.js", "src/with-todo.js"] }],
-      ),
+    mockCachePayload = stepCachePayload(
+      {
+        "src/clean.js": "hash-clean",
+        "src/with-todo.js": "hash-todo",
+        [MODIFIED_FILE]: "hash-c",
+      },
+      [{ message: "dup", _files: ["src/clean.js", "src/with-todo.js"] }],
     );
 
     const check = meshCheck((_scanPath, _files, _onProgress, context) => {

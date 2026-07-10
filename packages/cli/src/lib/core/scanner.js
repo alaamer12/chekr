@@ -6,6 +6,7 @@ import { applyGitignoreFilter, createGitignoreFilter } from "./git/gitignore-fil
 import { deriveExtensions, matchesAny } from "./glob-match.js";
 
 const scanCache = new Map();
+const scanPromises = new Map();
 
 /**
  * Scan files for a resolved step config.
@@ -39,57 +40,68 @@ export async function scanFiles(stepConfig, globalConfig) {
     return scanCache.get(cacheKey);
   }
 
-  const extensions = deriveExtensions(include, rawExtensions);
-
-  const absoluteScan = toAbsolute(scanPath, cwd);
-  let candidates = walkFiles(absoluteScan, extensions);
-
-  const processCwd = path.resolve(".");
-  const projectRoot = path.resolve(cwd);
-
-  candidates = candidates.map((p) => {
-    const absolute = path.resolve(processCwd, p);
-    return normalizePosixPath(path.relative(projectRoot, absolute));
-  });
-
-  if (include?.length) {
-    candidates = candidates.filter((p) => matchesAny(p, include));
+  // If a scan for this key is already in progress, wait for it.
+  if (scanPromises.has(cacheKey)) {
+    return scanPromises.get(cacheKey);
   }
 
-  if (exclude?.length) {
-    candidates = candidates.filter((p) => !matchesAny(p, exclude));
-  }
+  const scanPromise = (async () => {
+    const extensions = deriveExtensions(include, rawExtensions);
 
-  if (scope?.length) {
-    candidates = candidates.filter((p) =>
-      scope.some((prefix) => {
-        const normalizedPrefix = normalizePosixPath(prefix);
-        return (
-          p.startsWith(normalizedPrefix) ||
-          isInsideDir(toAbsolute(p, cwd), toAbsolute(normalizedPrefix, cwd))
-        );
-      }),
-    );
-  }
+    const absoluteScan = toAbsolute(scanPath, cwd);
+    let candidates = walkFiles(absoluteScan, extensions);
 
-  if (gitignorePath) {
-    const isIgnored = createGitignoreFilter(/** @type {string} */ (gitignorePath), cwd);
-    candidates = applyGitignoreFilter(candidates, isIgnored);
-  }
+    const processCwd = path.resolve(".");
+    const projectRoot = path.resolve(cwd);
 
-  if (scanMode === "changed" || scanMode === "staged") {
-    const inRepo = await isRepo(cwd);
-    if (inRepo) {
-      const gitPaths =
-        scanMode === "staged" ? await getStagedPaths(cwd) : await getChangedPaths(cwd);
-      const gitSet = new Set(gitPaths);
-      candidates = candidates.filter((p) => gitSet.has(p));
+    candidates = candidates.map((p) => {
+      const absolute = path.resolve(processCwd, p);
+      return normalizePosixPath(path.relative(projectRoot, absolute));
+    });
+
+    if (include?.length) {
+      candidates = candidates.filter((p) => matchesAny(p, include));
     }
-  }
 
-  const result = candidates.sort();
-  scanCache.set(cacheKey, result);
-  return result;
+    if (exclude?.length) {
+      candidates = candidates.filter((p) => !matchesAny(p, exclude));
+    }
+
+    if (scope?.length) {
+      candidates = candidates.filter((p) =>
+        scope.some((prefix) => {
+          const normalizedPrefix = normalizePosixPath(prefix);
+          return (
+            p.startsWith(normalizedPrefix) ||
+            isInsideDir(toAbsolute(p, cwd), toAbsolute(normalizedPrefix, cwd))
+          );
+        }),
+      );
+    }
+
+    if (gitignorePath) {
+      const isIgnored = createGitignoreFilter(/** @type {string} */ (gitignorePath), cwd);
+      candidates = applyGitignoreFilter(candidates, isIgnored);
+    }
+
+    if (scanMode === "changed" || scanMode === "staged") {
+      const inRepo = await isRepo(cwd);
+      if (inRepo) {
+        const gitPaths =
+          scanMode === "staged" ? await getStagedPaths(cwd) : await getChangedPaths(cwd);
+        const gitSet = new Set(gitPaths);
+        candidates = candidates.filter((p) => gitSet.has(p));
+      }
+    }
+
+    const result = candidates.sort();
+    scanCache.set(cacheKey, result);
+    scanPromises.delete(cacheKey);
+    return result;
+  })();
+
+  scanPromises.set(cacheKey, scanPromise);
+  return scanPromise;
 }
 
 /**
@@ -97,4 +109,5 @@ export async function scanFiles(stepConfig, globalConfig) {
  */
 export function clearScanCache() {
   scanCache.clear();
+  scanPromises.clear();
 }

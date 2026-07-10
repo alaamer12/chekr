@@ -89,6 +89,17 @@ export default {
 
 Install types for editor support: `npm install -D @chekr/types`
 
+### Inline ignore directives
+
+Suppress a matching step on one line with `// @chekr-ignore <selector>`:
+
+```js
+const color = '#5B8FF9' // @chekr-ignore check_raw_colors
+const anything = value // @chekr-ignore all
+```
+
+Selectors can be step IDs, positive step numbers, `all`, or comma/space-separated combinations. Legacy `@chekr-ignore-start` and `@chekr-ignore-end` blocks still work but are deprecated and report migration warnings.
+
 ### Flexible & Professional Reporting
 
 chekr provides a relational reporting system that allows rules to report complex, multi-file violations with deep context.

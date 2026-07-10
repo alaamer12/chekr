@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { chunk, resolveStepConfig, toAbsolute } from "../helpers/index.js";
-import { dim, fail, warn } from "../utils/index.js";
+import { dim, fail, parseIgnoreDirectives, warn } from "../utils/index.js";
 import { isMeshResult } from "../utils/mesh-optimizer.js";
 import {
   contentHash,
@@ -12,13 +12,10 @@ import {
   getBranchCacheMeta,
   getChangedPathsSince,
   isStepCacheValid,
-  legacyStepCachePath,
-  loadStepCache,
   needsRepoLevelCheck,
   parseModifiedPathsFromStatus,
   partitionFilesByCache,
   saveStepCache,
-  saveStepCacheSync,
   shortHead,
   stepCachePath,
 } from "./git/diff-cache.js";
@@ -35,6 +32,8 @@ import { normalizeViolation, normalizeViolations } from "./violation.js";
  * @property {string} name
  * @property {'pass' | 'fail' | 'skip'} status
  * @property {Array<Record<string, unknown>>} violations
+ * @property {Array<Record<string, unknown>>} suppressedFindings
+ * @property {Array<Record<string, unknown>>} diagnostics
  * @property {{ checked: number, skipped: number, fullyCached?: boolean, optimize?: boolean, meshSkippedPairs?: number }} cacheInfo
  */
 
@@ -106,6 +105,24 @@ function cacheExemptPrefixes(cacheDirRel) {
 }
 
 /**
+ * @typedef {object} PreparedStep
+ * @property {import('./loader.js').LoadedCheck} check
+ * @property {Record<string, unknown>} resolvedConfig
+ * @property {string[]} files
+ * @property {string[]} toCheck
+ * @property {string[]} skipped
+ * @property {Record<string, string>} cachedFileHashes
+ * @property {unknown[]} cachedViolations
+ * @property {Map<string, string>} currentHashes
+ * @property {boolean} stepCacheHit
+ * @property {boolean} useCache
+ * @property {Set<string>} modifiedPaths
+ * @property {number} stepNum
+ * @property {string} cacheDir
+ * @property {boolean} optimize
+ */
+
+/**
  * Run a single check step.
  * @param {object} params
  * @param {import('./loader.js').LoadedCheck} params.check
@@ -124,6 +141,38 @@ export async function runStep({
   modifiedPaths = new Set(),
   stepNumber = 1,
 }) {
+  const prepared = await prepareStep({
+    check,
+    globalConfig,
+    cliStepPatch,
+    gitContext,
+    modifiedPaths,
+    stepNumber,
+  });
+
+  _activeGitContext = gitContext;
+
+  return executeStep(prepared, globalConfig, gitContext);
+}
+
+/**
+ * @param {object} params
+ * @param {import('./loader.js').LoadedCheck} params.check
+ * @param {Record<string, unknown>} params.globalConfig
+ * @param {Record<string, unknown>} [params.cliStepPatch]
+ * @param {import('./git/git-service.js').GitContext | null} [params.gitContext]
+ * @param {Set<string>} [params.modifiedPaths]
+ * @param {number} [params.stepNumber]
+ * @returns {Promise<PreparedStep>}
+ */
+export async function prepareStep({
+  check,
+  globalConfig,
+  cliStepPatch = {},
+  gitContext = null,
+  modifiedPaths = new Set(),
+  stepNumber = 1,
+}) {
   const stepOverrides = check.config ?? { id: check.id };
   const resolved = resolveStepConfig(globalConfig, stepOverrides, cliStepPatch);
   const cwd = /** @type {string} */ (globalConfig.cwd ?? process.cwd());
@@ -131,30 +180,18 @@ export async function runStep({
   const stepNum = check.step ?? stepNumber;
 
   const files = await scanFiles(resolved, globalConfig);
-  /** @type {Record<string, unknown>[]} */
-  const violations = [];
   let toCheck = files;
   let skipped = [];
-  let fullyCached = false;
 
   const useCache = globalConfig.cache !== false && gitContext;
   let cachedFileHashes = {};
   let cachedViolations = [];
   let stepCacheHit = false;
-  let currentHashes = new Map();
-
-  _activeStepId = check.id;
-  _activeScopedFiles = files;
-  _activeCheckedFiles = [];
-  _activeViolations = violations;
-  _activeCachedFiles = {};
+  const currentHashes = new Map();
+  let cacheDir = "";
 
   if (useCache) {
-    const cacheDir = toAbsolute(
-      /** @type {string} */ (globalConfig.cacheDir ?? ".chekr-cache"),
-      cwd,
-    );
-    const cachePath = stepCachePath(cacheDir, gitContext, check.id);
+    cacheDir = toAbsolute(/** @type {string} */ (globalConfig.cacheDir ?? ".chekr-cache"), cwd);
 
     // 1. Find the best cache for the exact commit across ALL folders
     let stepCache = await findStepCacheByCommit(cacheDir, check.id, gitContext.head);
@@ -169,48 +206,101 @@ export async function runStep({
     if (stepCacheHit) {
       cachedFileHashes = stepCache?.files ?? {};
       cachedViolations = stepCache?.violations ?? [];
-      _activeCachedFiles = cachedFileHashes;
 
-      // For files that git marks as modified but are already in our cache,
-      // compute their current content hash. partitionFilesByCache will use
-      // these to skip files whose content hasn't actually changed since the
-      // last cache write (e.g. dirty-but-unchanged uncommitted files).
       const modifiedInScope = files.filter(
         (f) => modifiedPaths.has(f) && cachedFileHashes[f] !== undefined,
       );
-      
+
       await Promise.all(
         modifiedInScope.map(async (filePath) => {
           try {
             const source = await readFile(toAbsolute(filePath, cwd), "utf8");
             currentHashes.set(filePath, contentHash(source));
           } catch {
-            // unreadable — leave out of map so it falls back to toCheck
+            // unreadable
           }
         }),
       );
 
-      const partition = partitionFilesByCache(files, cachedFileHashes, modifiedPaths, currentHashes);
+      const partition = partitionFilesByCache(
+        files,
+        cachedFileHashes,
+        modifiedPaths,
+        currentHashes,
+      );
       toCheck = partition.toCheck;
       skipped = partition.skipped;
+    }
+  }
 
-      // When optimize:true is set, the repoFn uses createMeshOptimizer() which
-      // internally calls restoreCachedViolations(). Pre-restoring here would
-      // cause those violations to be counted twice (runner + mesh), leading to
-      // exponential growth on each run (e.g. 336 → 656 → 1296...).
-      // For non-optimize steps (file-by-file checks), restoring here is correct.
-      if (!optimize) {
-        const restoredViolations = cachedViolations
-          .map((v) => normalizeViolation(v, { checkId: check.id, step: stepNum }))
-          .filter((v) => v !== null);
-        const skippedSet = new Set(skipped);
-        violations.push(
-          ...restoredViolations.filter((v) => {
-            const vFiles = /** @type {string[]} */ (v._files ?? [/** @type {string} */ (v.file)]);
-            return vFiles.every((f) => skippedSet.has(f));
-          }),
-        );
-      }
+  return {
+    check,
+    resolvedConfig: resolved,
+    files,
+    toCheck,
+    skipped,
+    cachedFileHashes,
+    cachedViolations,
+    currentHashes,
+    stepCacheHit,
+    useCache: !!useCache,
+    modifiedPaths,
+    stepNum,
+    cacheDir,
+    optimize,
+  };
+}
+
+/**
+ * @param {PreparedStep} prepared
+ * @param {Record<string, unknown>} globalConfig
+ * @param {import('./git/git-service.js').GitContext | null} [gitContext]
+ * @returns {Promise<StepResult>}
+ */
+export async function executeStep(prepared, globalConfig, gitContext = null) {
+  const {
+    check,
+    resolvedConfig: resolved,
+    files,
+    toCheck,
+    skipped,
+    cachedFileHashes,
+    cachedViolations,
+    currentHashes,
+    stepCacheHit,
+    useCache,
+    modifiedPaths,
+    stepNum,
+    cacheDir,
+    optimize,
+  } = prepared;
+
+  const cwd = /** @type {string} */ (globalConfig.cwd ?? process.cwd());
+
+  /** @type {Record<string, unknown>[]} */
+  const violations = [];
+  const suppressedFindings = [];
+  const diagnostics = [];
+  let fullyCached = false;
+
+  _activeStepId = check.id;
+  _activeScopedFiles = files;
+  _activeCheckedFiles = [];
+  _activeViolations = violations;
+  _activeCachedFiles = cachedFileHashes;
+
+  if (useCache && stepCacheHit) {
+    if (!optimize) {
+      const restoredViolations = cachedViolations
+        .map((v) => normalizeViolation(v, { checkId: check.id, step: stepNum }))
+        .filter((v) => v !== null);
+      const skippedSet = new Set(skipped);
+      violations.push(
+        ...restoredViolations.filter((v) => {
+          const vFiles = /** @type {string[]} */ (v._files ?? [/** @type {string} */ (v.file)]);
+          return vFiles.every((f) => skippedSet.has(f));
+        }),
+      );
     }
   }
 
@@ -221,7 +311,9 @@ export async function runStep({
 
   if (typeof repoFn === "function" || typeof checkProject === "function") {
     runRepo =
-      !useCache || !gitContext || needsRepoLevelCheck(files, cachedFileHashes, modifiedPaths, currentHashes);
+      !useCache ||
+      !gitContext ||
+      needsRepoLevelCheck(files, cachedFileHashes, modifiedPaths, currentHashes);
 
     if (runRepo) {
       const context = {
@@ -409,10 +501,7 @@ export async function runStep({
   }
 
   if (useCache && gitContext) {
-    const cacheDir = toAbsolute(
-      /** @type {string} */ (globalConfig.cacheDir ?? ".chekr-cache"),
-      cwd,
-    );
+    const rawViolations = [...violations];
     const cachePath = stepCachePath(cacheDir, gitContext, check.id);
     const filesForCache = buildFilesForCache(files, _activeCheckedFiles, cachedFileHashes);
     _activeCachedFiles = filesForCache;
@@ -420,7 +509,60 @@ export async function runStep({
     // Re-saving on a fully-cached run would overwrite with stale data if violations
     // were just replayed and not freshly computed.
     if (!fullyCached) {
-      await saveStepCache(cachePath, gitContext, filesForCache, violations);
+      await saveStepCache(cachePath, gitContext, filesForCache, rawViolations);
+    }
+  }
+
+  const rawViolations = [...violations];
+  const sourceByFile = new Map(_activeCheckedFiles.map((entry) => [entry.file, entry.source]));
+  for (const filePath of files) {
+    if (!sourceByFile.has(filePath)) {
+      try {
+        sourceByFile.set(filePath, await readFile(toAbsolute(filePath, cwd), "utf8"));
+      } catch {
+        // An unreadable file cannot safely contribute suppression metadata.
+      }
+    }
+  }
+
+  violations.length = 0;
+  for (const violation of rawViolations) {
+    const filePath = typeof violation.file === "string" ? violation.file : undefined;
+    const source = filePath ? sourceByFile.get(filePath) : undefined;
+    if (!source || typeof violation.line !== "number") {
+      violations.push(violation);
+      continue;
+    }
+
+    const parsed = parseIgnoreDirectives(source, { marker: resolved.ignoreMarker });
+    diagnostics.push(
+      ...parsed.diagnostics.map((diagnostic) => ({ ...diagnostic, file: filePath })),
+    );
+    const matching = parsed.directives.filter(
+      (directive) =>
+        directive.line === violation.line &&
+        (directive.inline || directive.legacy) &&
+        (directive.legacy ||
+          directive.selectors.some(
+            (selector) =>
+              selector === "all" ||
+              (selector.kind === "id" && selector.value === check.id) ||
+              (selector.kind === "step" && selector.value === stepNum),
+          )),
+    );
+
+    if (matching.length > 0 || parsed.ignoredLines.has(violation.line)) {
+      suppressedFindings.push({
+        ...violation,
+        suppressed: true,
+        suppression: {
+          checkId: check.id,
+          step: stepNum,
+          directives: matching,
+        },
+      });
+    } else {
+      violations.push(violation);
     }
   }
 
@@ -432,6 +574,8 @@ export async function runStep({
     name: check.id,
     status: violations.length > 0 ? "fail" : "pass",
     violations,
+    suppressedFindings,
+    diagnostics,
     cacheInfo: {
       checked: toCheck.length,
       skipped: skipped.length,
@@ -509,14 +653,16 @@ export async function runSteps({ checks, globalConfig }) {
             }
 
             // Large-diff countdown warning
-            const largeDiffThreshold = /** @type {number} */ (globalConfig.largeDiffThreshold ?? 20);
+            const largeDiffThreshold = /** @type {number} */ (
+              globalConfig.largeDiffThreshold ?? 20
+            );
             const keepOn = globalConfig.keepOn === true || process.argv.includes("--keep-on");
             if (!keepOn && diffSet.size > largeDiffThreshold) {
               process.stderr.write(
                 warn(
                   `\n⚠️  Large diff detected: ${diffSet.size} files changed since cached commit ${shortHead(branchMeta.head)}.\n` +
-                  `   Cache will be invalidated in 5 seconds. Run with --keep-on to skip this warning.\n`
-                )
+                    `   Cache will be invalidated in 5 seconds. Run with --keep-on to skip this warning.\n`,
+                ),
               );
               for (let i = 5; i > 0; i--) {
                 process.stderr.write(warn(`   Invalidating in ${i}...\r`));
@@ -559,22 +705,27 @@ export async function runSteps({ checks, globalConfig }) {
   let stepNumber = 1;
 
   try {
-    for (const check of checks) {
-      const stepOverrides = check.config ?? { id: check.id };
-      const resolved = resolveStepConfig(globalConfig, stepOverrides);
-
-      const result = await runStep({
+    const preparationPromises = checks.map((check, i) =>
+      prepareStep({
         check,
         globalConfig,
         gitContext: _cacheEnabled ? gitContext : null,
         modifiedPaths,
-        stepNumber: check.step ?? stepNumber,
-      });
+        stepNumber: check.step ?? stepNumber + i,
+      }),
+    );
+
+    const preparedSteps = await Promise.all(preparationPromises);
+
+    _activeGitContext = gitContext;
+
+    for (const prepared of preparedSteps) {
+      const result = await executeStep(prepared, globalConfig, gitContext);
 
       printStepResult(result.step, result.name, result.violations, result.cacheInfo);
       results.push(result);
 
-      const bail = resolved.bail ?? globalConfig.bail;
+      const bail = prepared.resolvedConfig.bail ?? globalConfig.bail;
       if (result.status === "fail" && bail !== false) {
         if (!quiet) {
           printViolations(result.violations);

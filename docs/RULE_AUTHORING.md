@@ -46,9 +46,19 @@ That's it. A function, a loop, an array. No framework, no AST, no plugin registr
 
 ---
 
-## Using ignore blocks
+## Ignoring violations
 
-chekr respects inline ignore blocks. Use `buildIgnoredLines` from `@chekr/utils` to skip them:
+Typed inline directives are preferred. They suppress only the current physical line and only matching steps:
+
+```js
+const color = '#5B8FF9' // @chekr-ignore check_raw_colors
+const size = 12 // @chekr-ignore 2
+const intentional = value // @chekr-ignore all
+```
+
+Selectors may be separated by spaces or commas; duplicates are harmless. Use a check step ID, a positive step number, or `all`. A comment-only directive line does not suppress unrelated code, and adjacent directives stack.
+
+For checks that still need line-level compatibility, use `buildIgnoredLines` from `@chekr/utils`:
 
 ```js
 import { buildIgnoredLines } from '@chekr/utils'
@@ -91,6 +101,8 @@ The dashes are optional decoration. Only the marker keyword matters:
 const color = '#5B8FF9'
 // @chekr-ignore-end
 ```
+
+Block markers remain supported temporarily but are deprecated and produce a migration warning for each marker. Replace a block with an inline directive on each affected line; malformed selectors are ignored rather than broadening suppression.
 
 ---
 

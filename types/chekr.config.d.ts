@@ -176,6 +176,8 @@ declare module "chekr" {
     checksDir?: PathLike;
     fixesDir?: PathLike;
     scanPath?: PathLike;
+    include?: GlobPattern[];
+    exclude?: GlobPattern[];
     skip?: CheckId[];
     only?: CheckId[];
     stepOrder?: CheckId[];

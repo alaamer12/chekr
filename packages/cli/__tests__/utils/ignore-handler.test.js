@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { buildIgnoredLines } from "../../src/lib/utils/ignore-handler.js";
+import {
+  buildIgnoredLines,
+  isLineIgnored,
+  parseIgnoreDirectives,
+} from "../../src/lib/utils/ignore-handler.js";
 
 const MARKER = "@symphony-ignore";
 
@@ -259,5 +263,91 @@ describe("buildIgnoredLines", () => {
     expect(ignored.has(3)).toBe(true);
     expect(ignored.has(1)).toBe(false);
     expect(ignored.has(5)).toBe(false);
+  });
+});
+
+describe("typed directive metadata", () => {
+  test("deduplicates selectors and records source metadata", () => {
+    const parsed = parseIgnoreDirectives("const value = 1; // @chekr-ignore foo, foo, 2");
+
+    expect(parsed.directives[0]).toMatchObject({
+      sourceType: "inline",
+      deprecated: false,
+      line: 1,
+      column: expect.any(Number),
+      rawText: "@chekr-ignore foo, foo, 2",
+    });
+    expect(parsed.directives[0].selectors).toEqual([
+      { kind: "id", value: "foo" },
+      { kind: "step", value: 2 },
+    ]);
+  });
+
+  test("diagnoses missing, ambiguous, and unsupported targets without broadening suppression", () => {
+    const parsed = parseIgnoreDirectives(
+      "// @chekr-ignore\n// @chekr-ignore foo bar\n// @chekr-ignore foo | bar",
+    );
+
+    expect(parsed.directives.every((directive) => directive.selectors.length <= 2)).toBe(true);
+    expect(parsed.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "CHEKR002",
+      "CHEKR005",
+      "CHEKR005",
+      "CHEKR005",
+      "CHEKR005",
+    ]);
+  });
+});
+
+describe("typed ignore directives", () => {
+  test("reports one migration diagnostic for each legacy marker", () => {
+    const result = parseIgnoreDirectives([
+      "// @chekr-ignore-start",
+      "const value = 1",
+      "// @chekr-ignore-end",
+    ]);
+    expect(result.diagnostics).toHaveLength(2);
+    expect(result.diagnostics[0]).toMatchObject({
+      line: 1,
+      column: 1,
+      code: "CHEKR001",
+      suggestedReplacement: "// @chekr-ignore all",
+    });
+    expect(result.diagnostics[0].message).toContain("@chekr-ignore all");
+  });
+
+  test("deprecates each valid typed directive in a block comment", () => {
+    const result = parseIgnoreDirectives("/* @chekr-ignore first\n * @chekr-ignore 2\n */\nconst value = 1;");
+
+    expect(result.directives.filter((directive) => directive.sourceType === "block")).toHaveLength(2);
+    expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "CHEKR001")).toHaveLength(2);
+  });
+
+  test("parses ID, number, all, and duplicate selectors", () => {
+    const result = parseIgnoreDirectives([
+      "const first = 1; // @chekr-ignore color, 2 all color",
+      "const second = 2; // @chekr-ignore layout",
+    ]);
+    expect(result.directives[0].selectors).toEqual([
+      { kind: "id", value: "color" },
+      { kind: "step", value: 2 },
+      "all",
+    ]);
+    expect(isLineIgnored(result, 1, { checkId: "color", step: 99 })).toBe(true);
+    expect(isLineIgnored(result, 2, { checkId: "other", step: 1 })).toBe(false);
+  });
+
+  test("stacks directives and does not suppress directive-only lines", () => {
+    const result = parseIgnoreDirectives([
+      "// @chekr-ignore 1",
+      "const value = 1; // @chekr-ignore named",
+    ]);
+    expect(isLineIgnored(result, 1, { checkId: "anything", step: 1 })).toBe(false);
+    expect(isLineIgnored(result, 2, { checkId: "named", step: 3 })).toBe(true);
+  });
+
+  test("discovers directives in JSX comments", () => {
+    const result = parseIgnoreDirectives("const view = <Box>{/* @chekr-ignore all */value}</Box>;");
+    expect(isLineIgnored(result, 1, { checkId: "any", step: 1 })).toBe(true);
   });
 });

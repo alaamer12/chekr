@@ -1,9 +1,10 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ENGINE_DEFAULTS } from "../../src/lib/core/config/defaults.js";
 import { resolveConfig } from "../../src/lib/core/config/resolve-config.js";
 import { run } from "../../src/lib/core/engine.js";
+import { clearDirectoryCache } from "../../src/lib/core/git/diff-cache.js";
 import { createGitignoreFilter } from "../../src/lib/core/git/gitignore-filter.js";
 import { matchGlob } from "../../src/lib/core/glob-match.js";
 import { resolveStepOrder } from "../../src/lib/core/loader.js";
@@ -11,6 +12,10 @@ import { scanFiles } from "../../src/lib/core/scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(__dirname, "../../__fixtures__/minimal");
+
+afterEach(() => {
+  clearDirectoryCache();
+});
 
 describe("resolveConfig", () => {
   it("merges defaults with file and CLI patches", () => {

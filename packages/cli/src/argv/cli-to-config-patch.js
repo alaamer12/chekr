@@ -85,6 +85,21 @@ export function cliToConfigPatch(flags, positionals) {
     patch.only = parseArgsString(flags.only);
   }
 
+  if (typeof flags.exclude === "string") {
+    patch.exclude = parseArgsString(flags.exclude);
+  }
+
+  if (typeof flags.include === "string") {
+    patch.include = parseArgsString(flags.include);
+  }
+
+  if (typeof flags["ignore-path"] === "string") {
+    patch.exclude = [
+      .../** @type {string[]} */ (patch.exclude ?? []),
+      ...parseArgsString(flags["ignore-path"]),
+    ];
+  }
+
   if (typeof flags.steps === "string") {
     patch.stepOrder = parseArgsString(flags.steps);
   }
@@ -107,7 +122,7 @@ export function cliToConfigPatch(flags, positionals) {
 
   if (typeof flags["large-diff-threshold"] === "string") {
     const n = parseInt(flags["large-diff-threshold"], 10);
-    if (!isNaN(n) && n > 0) patch.largeDiffThreshold = n;
+    if (!Number.isNaN(n) && n > 0) patch.largeDiffThreshold = n;
   }
 
   return { patch, actions };

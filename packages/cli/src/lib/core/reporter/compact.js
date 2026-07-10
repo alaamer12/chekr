@@ -11,6 +11,9 @@ export function reportCompact(result) {
   }
 
   const totalViolations = result.violations?.length ?? 0;
+  const safeCount = result.suppressedFindings?.length ?? 0;
   const status = result.passed ? pass("PASS") : fail("FAIL");
-  console.log(`${status} — ${totalViolations} violations`);
+  const safe = safeCount > 0 ? `, ${safeCount} safe` : "";
+  console.log(`${status} — ${totalViolations} violations${safe}`);
+  for (const file of result.ignoredFiles ?? []) console.log(`I ${file}`);
 }

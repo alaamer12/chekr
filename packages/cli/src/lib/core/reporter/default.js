@@ -75,7 +75,20 @@ export function printViolations(violations) {
 
     for (const [key, value] of Object.entries(v)) {
       if (DISPLAY_SKIP.has(key)) continue;
-      if (["file", "line", "message", "text", "fix", "severity", "occurrences", "step", "checkId"].includes(key)) continue;
+      if (
+        [
+          "file",
+          "line",
+          "message",
+          "text",
+          "fix",
+          "severity",
+          "occurrences",
+          "step",
+          "checkId",
+        ].includes(key)
+      )
+        continue;
       if (value === undefined || value === null || value === "") continue;
 
       const rendered = typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
@@ -117,6 +130,16 @@ export function printPassSummary(stepResults) {
  */
 export function reportDefault(result) {
   const bail = result.meta?.bail !== false;
+
+  if (result.suppressedFindings?.length) {
+    console.log(dim(`\nSafe: ${result.suppressedFindings.length} suppressed findings`));
+    printViolations(result.suppressedFindings);
+  }
+  if (result.diagnostics?.length) {
+    for (const diagnostic of result.diagnostics) {
+      console.log(dim(`Diagnostic ${diagnostic.code}: ${diagnostic.message}`));
+    }
+  }
 
   if (!bail) {
     printPassSummary(result.steps);

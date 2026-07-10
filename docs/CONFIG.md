@@ -62,13 +62,19 @@ export default {
 | `bail` | `true` | Stop after first failing step |
 | `parallel` | `true` | Parallel file processing |
 | `concurrency` | `4` | Max parallel workers |
-| `ignoreMarker` | `@chekr-ignore` | Source ignore block marker |
+| `ignoreMarker` | `@chekr-ignore` | Source ignore marker; typed inline selectors are preferred and block markers are deprecated |
 | `reporter` | `default` | `default`, `json`, or `compact` |
 | `reportFile` | `null` | Optional report output path |
 | `verbose` | `false` | Verbose reporting |
 | `cache` | `true` | Enable result cache |
 | `cacheDir` | `.chekr-cache` | Cache directory |
 | `steps` | auto-discover | Ordered step list with per-step overrides |
+
+---
+
+## Ignore directive migration
+
+Use `// @chekr-ignore <selector>` (or the equivalent JSX/block comment form) on the violating line. Selectors are step IDs, positive step numbers, `all`, or space/comma-separated combinations. Legacy `-start`/`-end` blocks remain functional during migration but emit deprecation diagnostics.
 
 ---
 

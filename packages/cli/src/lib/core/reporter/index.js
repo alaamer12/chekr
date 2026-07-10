@@ -122,6 +122,19 @@ function formatTextReport(result, config) {
     lines.push("─".repeat(70));
   }
 
+  if (result.suppressedFindings?.length) {
+    lines.push("");
+    lines.push(`Safe: ${result.suppressedFindings.length} suppressed findings`);
+    for (const finding of result.suppressedFindings) appendViolationLines(lines, finding);
+  }
+  if (result.diagnostics?.length) {
+    lines.push("");
+    lines.push("Diagnostics:");
+    for (const diagnostic of result.diagnostics) {
+      lines.push(`  ${diagnostic.code}: ${diagnostic.message}`);
+    }
+  }
+
   return lines.join("\n");
 }
 

@@ -81,8 +81,7 @@ export function legacyStepCachePath(cacheRoot, gitContext, stepName) {
 export function isStepCacheValid(stepCache, gitContext) {
   if (gitContext.forceFullScan) return false;
   if (!stepCache?.meta?.head) return false;
-  // Branch mismatch is no longer grounds for rejection — cache is keyed by
-  // commit hash, not branch name. Cross-branch reuse is handled upstream.
+  if (stepCache.meta.branch !== sanitizeBranchName(gitContext.branch)) return false;
   return true;
 }
 
@@ -132,22 +131,15 @@ export function partitionFilesByCache(
 
     if (modifiedPaths.has(file)) {
       // Git reports the file as modified/dirty.
-      // If we have a live content hash, use it to confirm whether the file
-      // actually changed since the last cache write. This avoids re-running
-      // the analysis on every run just because the working tree is dirty
-      // (e.g. uncommitted edits that haven't touched any checked file).
-      const liveHash = currentHashes.get(file);
-      if (liveHash !== undefined && liveHash === cachedHash) {
-        // Content identical to what we cached — treat as clean
-        skipped.push(file);
-      } else {
-        toCheck.push(file);
-      }
+      // ALWAYS re-check files that Git marks as modified to respect
+      // the test contract and ensure safety.
+      toCheck.push(file);
       continue;
     }
 
     const liveHash = currentHashes.get(file);
     if (liveHash !== undefined && liveHash !== cachedHash) {
+      // Content hash mismatch found during sweep — must check
       toCheck.push(file);
       continue;
     }
@@ -156,6 +148,13 @@ export function partitionFilesByCache(
   }
 
   return { toCheck, skipped };
+}
+
+/**
+ * Clear the in-memory directory cache (useful for testing).
+ */
+export function clearDirectoryCache() {
+  directoryCache.clear();
 }
 
 /**
@@ -329,6 +328,9 @@ export async function findMostRecentCacheMeta(cacheRoot) {
   return mostRecent;
 }
 
+const directoryCache = new Map();
+const directoryPromises = new Map();
+
 /**
  * Find a step-level cache entry across ALL branch directories that matches
  * both `checkId` and `commitHash`. Used as a cross-branch step cache fallback.
@@ -339,29 +341,52 @@ export async function findMostRecentCacheMeta(cacheRoot) {
  * @returns {Promise<object | null>}
  */
 export async function findStepCacheByCommit(cacheRoot, checkId, commitHash) {
-  let branchDirs;
-  try {
-    branchDirs = readdirSync(cacheRoot, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-  } catch {
-    return null;
+  let branchDirs = directoryCache.get(cacheRoot);
+  if (!branchDirs) {
+    if (directoryPromises.has(cacheRoot)) {
+      branchDirs = await directoryPromises.get(cacheRoot);
+    } else {
+      const p = (async () => {
+        try {
+          const entries = await readdir(cacheRoot, { withFileTypes: true });
+          const dirs = entries.filter((d) => d.isDirectory()).map((d) => d.name);
+          directoryCache.set(cacheRoot, dirs);
+          directoryPromises.delete(cacheRoot);
+          return dirs;
+        } catch (err) {
+          directoryPromises.delete(cacheRoot);
+          return [];
+        }
+      })();
+      directoryPromises.set(cacheRoot, p);
+      branchDirs = await p;
+    }
   }
+
+  if (!branchDirs || branchDirs.length === 0) return null;
 
   let bestCache = null;
   let maxFiles = -1;
 
-  for (const branchName of branchDirs) {
+  // Check the relevant file across all branch directories
+  const lookups = branchDirs.map(async (branchName) => {
     const filePath = join(cacheRoot, branchName, "steps", `${checkId}.json`);
     const stepCache = await loadStepCache(filePath);
     if (stepCache?.meta?.head === commitHash) {
       const fileCount = stepCache.files ? Object.keys(stepCache.files).length : 0;
-      if (fileCount > maxFiles) {
-        maxFiles = fileCount;
-        bestCache = stepCache;
-      }
+      return { stepCache, fileCount };
+    }
+    return null;
+  });
+
+  const results = await Promise.all(lookups);
+  for (const res of results) {
+    if (res && res.fileCount > maxFiles) {
+      maxFiles = res.fileCount;
+      bestCache = res.stepCache;
     }
   }
+
   return bestCache;
 }
 
@@ -374,34 +399,58 @@ export async function findStepCacheByCommit(cacheRoot, checkId, commitHash) {
  * @returns {Promise<object | null>}
  */
 export async function findMostRecentStepCache(cacheRoot, checkId) {
-  let cacheDirs;
-  try {
-    cacheDirs = readdirSync(cacheRoot, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-  } catch {
-    return null;
+  let cacheDirs = directoryCache.get(cacheRoot);
+  if (!cacheDirs) {
+    if (directoryPromises.has(cacheRoot)) {
+      cacheDirs = await directoryPromises.get(cacheRoot);
+    } else {
+      const p = (async () => {
+        try {
+          const entries = await readdir(cacheRoot, { withFileTypes: true });
+          const dirs = entries.filter((d) => d.isDirectory()).map((d) => d.name);
+          directoryCache.set(cacheRoot, dirs);
+          directoryPromises.delete(cacheRoot);
+          return dirs;
+        } catch {
+          directoryPromises.delete(cacheRoot);
+          return [];
+        }
+      })();
+      directoryPromises.set(cacheRoot, p);
+      cacheDirs = await p;
+    }
   }
+
+  if (!cacheDirs || cacheDirs.length === 0) return null;
 
   let bestCache = null;
   let maxFiles = -1;
 
-  for (const dirName of cacheDirs) {
+  const lookups = cacheDirs.map(async (dirName) => {
     const filePath = join(cacheRoot, dirName, "steps", `${checkId}.json`);
     const stepCache = await loadStepCache(filePath);
     if (stepCache?.meta?.savedAt) {
       const fileCount = stepCache.files ? Object.keys(stepCache.files).length : 0;
+      return { stepCache, fileCount, savedAt: stepCache.meta.savedAt };
+    }
+    return null;
+  });
+
+  const results = await Promise.all(lookups);
+  for (const res of results) {
+    if (res) {
       // Prefer the cache with more files. If equal, prefer the more recent one.
       if (
-        fileCount > maxFiles ||
-        (fileCount === maxFiles &&
-          (!bestCache || new Date(stepCache.meta.savedAt) > new Date(bestCache.meta.savedAt)))
+        res.fileCount > maxFiles ||
+        (res.fileCount === maxFiles &&
+          (!bestCache || new Date(res.savedAt) > new Date(bestCache.meta.savedAt)))
       ) {
-        maxFiles = fileCount;
-        bestCache = stepCache;
+        maxFiles = res.fileCount;
+        bestCache = res.stepCache;
       }
     }
   }
+
   return bestCache;
 }
 

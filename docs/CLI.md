@@ -49,6 +49,9 @@ chekr run src/
 | `--staged` | `{ scanMode: 'staged' }` |
 | `--skip a,b,c` | `{ skip: [...] }` |
 | `--only a,b` | `{ only: [...] }` |
+| `--include a,b` | `{ include: [...] }` |
+| `--exclude a,b` | `{ exclude: [...] }` |
+| `--ignore-path a,b` | Adds path/glob patterns to `{ exclude: [...] }` |
 | `--steps a,b,c` | `{ stepOrder: [...] }` |
 | `--disable <id>` | `{ disable: [...] }` |
 | `--enable <id>` | `{ enable: [...] }` |
@@ -118,3 +121,4 @@ chekr run --reporter json --report ./chekr-report.json
 # Pre-commit hook
 chekr run --staged
 ```
+
