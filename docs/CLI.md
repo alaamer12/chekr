@@ -57,6 +57,10 @@ chekr run src/
 | `--enable <id>` | `{ enable: [...] }` |
 | `[path]` | `{ scanPath }` |
 
+Step filters accept a check ID, bare ID, configured name, or step number. See
+[Per-step configuration](PER_STEP_CONFIGURATION.md) for selector precedence and
+selector-scoped configuration overrides.
+
 **Exit codes:** `0` pass, `1` fail
 
 ---
@@ -67,6 +71,25 @@ List discovered checks.
 
 ```bash
 chekr list
+```
+
+### `chekr --details <selector>`
+
+Show one step's ID, name, number, description, configuration values, defaults,
+and override examples.
+
+```bash
+chekr --details raw-colors
+chekr --details 6
+```
+
+### `chekr step list`
+
+List all steps with compact descriptions and configuration summaries. Long
+values are truncated; use `--details` for a complete step view.
+
+```bash
+chekr step list
 ```
 
 ---

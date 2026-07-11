@@ -1,5 +1,5 @@
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { isInsideDir } from "../../src/lib/helpers/path/is-inside-dir.js";
 
 describe("isInsideDir", () => {

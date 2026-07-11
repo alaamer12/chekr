@@ -1,30 +1,4 @@
-const COMMANDS = new Set([
-  "run",
-  "fix",
-  "list",
-  "validate",
-  "init",
-  "install",
-  "publish",
-  "prune",
-  "step",
-]);
-
-/** Flags that take no value (--verbose, --help, etc.). */
-const BOOLEAN_FLAGS = new Set([
-  "help",
-  "verbose",
-  "changed",
-  "staged",
-  "clear-cache",
-  "version",
-  "pass",
-  "force",
-  "keep-on",
-]);
-
-/** Flags that use --no-* form only. */
-const NO_PREFIX_FLAGS = new Set(["no-bail", "no-cache", "no-parallel", "no-gitignore"]);
+import { commandRegistry, getOptionDefinition, isKnownOption } from "../cli/command-registry.js";
 
 /**
  * Parse process.argv slice into command, flags, and positionals.
@@ -34,9 +8,12 @@ const NO_PREFIX_FLAGS = new Set(["no-bail", "no-cache", "no-parallel", "no-gitig
 export function parseArgv(rawArgv) {
   const args = [...rawArgv];
   let command = "run";
+  let commandExplicit = false;
 
-  if (args.length > 0 && COMMANDS.has(args[0])) {
+  const commandNames = new Set(commandRegistry.flatMap((entry) => [entry.name, ...(entry.aliases ?? [])]));
+  if (args.length > 0 && commandNames.has(args[0])) {
     command = /** @type {string} */ (args.shift());
+    commandExplicit = true;
   }
 
   /** @type {Record<string, string | boolean>} */
@@ -60,12 +37,12 @@ export function parseArgv(rawArgv) {
     if (arg.startsWith("--")) {
       const body = arg.slice(2);
 
-      if (BOOLEAN_FLAGS.has(body)) {
-        flags[body] = true;
-        continue;
+      const optionName = body.split("=", 1)[0];
+      if (!isKnownOption(optionName) && !optionName.includes(".")) {
+        throw new Error(`Unknown option: --${optionName}`);
       }
 
-      if (NO_PREFIX_FLAGS.has(body)) {
+      if (body === "help" || body === "version" || getOptionDefinition(optionName)?.type === "boolean") {
         flags[body] = true;
         continue;
       }
@@ -99,5 +76,6 @@ export function parseArgv(rawArgv) {
     positionals,
     help: flags.help === true,
     version: flags.version === true,
+    commandExplicit,
   };
 }

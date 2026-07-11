@@ -13,6 +13,7 @@ export type ScopePrefix = PathLike;
 export type IgnoreMarker = NonEmptyString;
 export type CheckId = `check_${string}`;
 export type FixId = `fix_${string}`;
+export type StepSelector = CheckId | NonEmptyString | PositiveInt;
 export type ScanMode = "full" | "changed" | "staged";
 export type ReporterType = "default" | "json" | "compact";
 export type StepStatus = "pass" | "fail" | "skip";

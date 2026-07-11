@@ -80,7 +80,10 @@ Use `// @chekr-ignore <selector>` (or the equivalent JSX/block comment form) on 
 
 ## Per-step overrides
 
-Each `steps[]` entry may override: `include`, `exclude`, `gitignore`, `extensions`, `scope`, `ignoreMarker`, `bail`, `concurrency`, `enabled`, `options`.
+Each `steps[]` entry may override: `include`, `exclude`, `gitignore`, `extensions`, `scope`, `ignoreMarker`, `bail`, `concurrency`, `enabled`, `options`, `name`, `description`, and `config`.
+
+For the complete rule API, CLI syntax, selector rules, and inspection commands,
+see [Per-step configuration](PER_STEP_CONFIGURATION.md).
 
 Step `id` must match the check filename: `check_raw_colors.js` → `id: "check_raw_colors"`.
 

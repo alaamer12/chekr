@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { chunk } from "../../src/lib/helpers/collection/chunk.js";
 
 describe("chunk", () => {

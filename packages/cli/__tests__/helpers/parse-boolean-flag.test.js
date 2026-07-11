@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { parseBooleanFlag } from "../../src/lib/helpers/parse/parse-boolean-flag.js";
 
 describe("parseBooleanFlag", () => {

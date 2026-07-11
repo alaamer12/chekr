@@ -1,14 +1,19 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { buildStatusFingerprint } from "../src/lib/core/git/diff-cache.js";
 import { runStep } from "../src/lib/core/runner.js";
 import { createMeshOptimizer } from "../src/lib/utils/mesh-optimizer.js";
 
-vi.mock("../src/lib/core/scanner.js", () => ({
-  scanFiles: vi.fn(),
-}));
+const scanner = await import("../src/lib/core/scanner.js");
+const diffCache = await import("../src/lib/core/git/diff-cache.js");
+
+const scannerSpy = spyOn(scanner, "scanFiles");
+const loadSpy = spyOn(diffCache, "loadStepCache");
+const findCommitSpy = spyOn(diffCache, "findStepCacheByCommit");
+const findRecentSpy = spyOn(diffCache, "findMostRecentStepCache");
+const saveSpy = spyOn(diffCache, "saveStepCache");
 
 let mockCachePayload = {
   meta: { head: "deadbeef", branch: "main" },
@@ -19,21 +24,6 @@ let mockCachePayload = {
   },
   violations: [],
 };
-
-vi.mock("../src/lib/core/git/diff-cache.js", async (importOriginal) => {
-  const actual = await importOriginal();
-
-  return {
-    ...actual,
-    loadStepCache: vi.fn(async () => mockCachePayload),
-    findStepCacheByCommit: vi.fn(async () => mockCachePayload),
-    findMostRecentStepCache: vi.fn(async () => mockCachePayload),
-    saveStepCache: vi.fn().mockResolvedValue(undefined),
-  };
-});
-
-import { loadStepCache } from "../src/lib/core/git/diff-cache.js";
-import { scanFiles } from "../src/lib/core/scanner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(__dirname, "../__fixtures__/minimal");
@@ -94,26 +84,35 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await rm(TEMP_DIR, { recursive: true, force: true });
+  scannerSpy.mockRestore();
+  loadSpy.mockRestore();
+  findCommitSpy.mockRestore();
+  findRecentSpy.mockRestore();
+  saveSpy.mockRestore();
 });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  // Bun doesn't have clearAllMocks globally on vi, but we can clear individual mocks if needed
+  // or use jest.clearAllMocks() if it's available in the environment, 
+  // but better to be explicit or rely on mock.module being fresh if possible.
 });
 
 beforeEach(() => {
-  vi.mocked(scanFiles).mockResolvedValue(FILES);
-  vi.mocked(loadStepCache).mockResolvedValue(
+  scannerSpy.mockResolvedValue(FILES);
+  loadSpy.mockResolvedValue(
     stepCachePayload({
       "src/clean.js": "hash-clean",
       "src/with-todo.js": "hash-todo",
       [MODIFIED_FILE]: "hash-c",
-    }),
+    }, [
+      { file: "src/clean.js", message: "dup", rule: "no-dup", _files: ["src/clean.js"] }
+    ]),
   );
 });
 
 describe("mesh optimization via runStep", () => {
   it("skips clean pairs with createMeshOptimizer when optimize is on", async () => {
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
     const check = meshCheck((_scanPath, files, _onProgress, context) => {
       const mesh = createMeshOptimizer(context);
@@ -144,7 +143,7 @@ describe("mesh optimization via runStep", () => {
   });
 
   it("warns when optimize is on but createMeshOptimizer was not used", async () => {
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
     const check = meshCheck(() => [{ message: "plain violation" }]);
 

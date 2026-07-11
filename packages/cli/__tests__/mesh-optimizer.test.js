@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, spyOn } from "bun:test";
 import { createMeshOptimizer, isMeshResult } from "../src/lib/utils/mesh-optimizer.js";
 
 describe("createMeshOptimizer", () => {
@@ -44,8 +44,8 @@ describe("createMeshOptimizer", () => {
   });
 
   it("announce prints building-cache line on first run", () => {
-    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const log = vi.spyOn(console, "log").mockImplementation(() => true);
+    const write = spyOn(process.stdout, "write").mockImplementation(() => true);
+    const log = spyOn(console, "log").mockImplementation(() => true);
     const mesh = createMeshOptimizer({
       optimize: true,
       unmodifiedFiles: new Set(),
@@ -61,8 +61,8 @@ describe("createMeshOptimizer", () => {
   });
 
   it("announce prints mesh ON when clean files exist", () => {
-    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const log = vi.spyOn(console, "log").mockImplementation(() => true);
+    const write = spyOn(process.stdout, "write").mockImplementation(() => true);
+    const log = spyOn(console, "log").mockImplementation(() => true);
     const mesh = createMeshOptimizer({
       optimize: true,
       unmodifiedFiles: new Set(["a.ts"]),

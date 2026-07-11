@@ -2,9 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { toAbsolute } from "../../helpers/index.js";
 import { dim } from "../../utils/index.js";
+import { logger } from "../../../cli/logger.js";
 import { reportCompact } from "./compact.js";
 import { reportDefault } from "./default.js";
 import { formatJson, reportJson } from "./json.js";
+import { row, separator } from "./terminal-layout.js";
+export { column, heading, renderStepLabel, row, separator, status, table } from "./terminal-layout.js";
 
 const REPORTERS = {
   default: reportDefault,
@@ -69,18 +72,18 @@ function writeReportFile(reportPath, result, config) {
 
   if (isJson) {
     writeFileSync(reportPath, formatJson(result), "utf8");
-    console.log(`\n📄 Report written to: ${reportPath}`);
+    logger.info(`📄 Report written to: ${reportPath}`);
     return;
   }
 
   if (isTxt) {
     writeFileSync(reportPath, formatTextReport(result, config), "utf8");
-    console.log(`\n📄 Report written to: ${reportPath}`);
+    logger.info(`📄 Report written to: ${reportPath}`);
     return;
   }
 
   writeFileSync(reportPath, formatTextReport(result, config), "utf8");
-  console.log(dim(`\nReport written to: ${reportPath}`));
+  logger.info(dim(`\nReport written to: ${reportPath}`));
 }
 
 /**
@@ -99,8 +102,7 @@ function formatTextReport(result, config) {
 
   for (const step of result.steps) {
     const status = step.status === "pass" ? "PASS" : "FAIL";
-    const dots = ".".repeat(Math.max(1, 40 - step.name.length));
-    lines.push(`Step ${step.step}: ${step.name} ${dots} ${status}`);
+    lines.push(row([`Step ${step.step}: ${step.name}`, status], [40]));
     for (const child of step.children ?? []) {
       lines.push(`  ↳ ${child.id} ${child.status === "pass" ? "PASS" : "FAIL"}`);
     }
@@ -115,14 +117,14 @@ function formatTextReport(result, config) {
 
   if (audit) {
     lines.push("");
-    lines.push("─".repeat(70));
+    lines.push(separator());
     const failedCount = result.steps.filter((s) => s.status === "fail").length;
     const passedCount = result.steps.filter((s) => s.status === "pass").length;
     const totalViolations = result.violations?.length ?? 0;
     lines.push(
       `${failedCount} steps failed  |  ${passedCount} steps passed  |  ${totalViolations} total violations`,
     );
-    lines.push("─".repeat(70));
+    lines.push(separator());
   }
 
   if (result.suppressedFindings?.length) {

@@ -19,7 +19,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { walkFiles } from "../../src/lib/utils/file-walker.js";
 
 const CLI_PACKAGE_DIR = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));

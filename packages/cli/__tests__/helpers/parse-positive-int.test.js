@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { parsePositiveInt } from "../../src/lib/helpers/parse/parse-positive-int.js";
 
 describe("parsePositiveInt", () => {

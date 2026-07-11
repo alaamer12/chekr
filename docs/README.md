@@ -5,6 +5,8 @@
 | Guide | Description |
 |-------|-------------|
 | [Configuration](CONFIG.md) | `chekr.config.js`, gitignore, per-step overrides, CLI overrides |
+| [Per-step configuration](PER_STEP_CONFIGURATION.md) | Rule defaults, selector-scoped overrides, descriptions, and step inspection |
+| [Sub-checker families](SUB_CHECKERS.md) | Nested checks, sequential and parallel execution, inheritance, results, and reporting |
 | [CLI reference](CLI.md) | Commands, flags, exit codes |
 | [Rule authoring](RULE_AUTHORING.md) | Write `check_*.js` rules and `fix_*.js` fixers |
 | [Publishing](PUBLISHING.md) | Publish `@chekr/cli` and `@chekr/types` to npm |

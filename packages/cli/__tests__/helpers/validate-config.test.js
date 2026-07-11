@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { ConfigError, validateConfig } from "../../src/lib/helpers/config/validate-config.js";
 
 describe("validateConfig", () => {

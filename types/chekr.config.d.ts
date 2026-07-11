@@ -54,6 +54,33 @@ declare module "chekr" {
   export type StepStatus = "pass" | "fail" | "skip";
   export type StepOptions = Record<string, unknown>;
   export type Severity = "error" | "warning" | "info";
+  export type AnalysisRecord = StepAnalysis[];
+
+  /** Analysis metrics for a single step execution. */
+  export interface StepAnalysis {
+    stepId: CheckId;
+    stepNumber: PositiveInt;
+    name: string;
+    status: StepStatus;
+    /** ISO 8601 timestamp. */
+    timestamp: string;
+    /** Execution duration in milliseconds. */
+    duration: number;
+    /** Total files considered for this step. */
+    filesChecked: number;
+    /** Count of files that had zero violations. */
+    passCount: number;
+    /** Count of files that had at least one violation. */
+    failCount: number;
+    /** Count of files that were ignored via @chekr-ignore or markers. */
+    ignoreCount: number;
+    /** Total number of violations found in this step. */
+    totalViolations: number;
+    /** The configuration used for this step run. */
+    config?: Record<string, any>;
+    /** Subcheckers configurations and results if applicable. */
+    children?: StepAnalysis[];
+  }
 
   export interface SubCheckerConfig {
     id: CheckId;
@@ -132,12 +159,15 @@ declare module "chekr" {
 
   /**
    * A rule-configurable constant. Either a bare default value or a descriptor
-   * carrying a default plus documentation surfaced by `chekr step <selector>`.
+   * carrying a default plus documentation surfaced by `chekr --details <selector>`.
    */
   export type RuleConfigEntry = unknown | { default: unknown; description?: string };
 
   /** Rule-declared configurable constants (rule defaults or step overrides). */
   export type StepConstants = Record<string, unknown>;
+
+  /** A step target accepted by CLI selectors and selector-scoped overrides. */
+  export type StepSelector = CheckId | NonEmptyString | PositiveInt;
 
   /** Per-step overrides; unset fields inherit from {@link ChekrConfig}. */
   export interface StepConfig {
@@ -212,11 +242,11 @@ declare module "chekr" {
     scanPath?: PathLike;
     include?: GlobPattern[];
     exclude?: GlobPattern[];
-    skip?: CheckId[];
-    only?: CheckId[];
-    stepOrder?: CheckId[];
-    disable?: CheckId[];
-    enable?: CheckId[];
+    skip?: StepSelector[];
+    only?: StepSelector[];
+    stepOrder?: StepSelector[];
+    disable?: StepSelector[];
+    enable?: StepSelector[];
     /**
      * Selector-scoped per-step constant overrides parsed from
      * `--<selector>.<KEY>=<value>` flags, keyed by the raw selector.
@@ -255,11 +285,11 @@ declare module "chekr" {
     reportFile: PathLike | null;
     scanMode: ScanMode;
     steps?: StepConfig[];
-    skip: CheckId[];
-    only: CheckId[];
-    stepOrder?: CheckId[];
-    disable: CheckId[];
-    enable: CheckId[];
+    skip: StepSelector[];
+    only: StepSelector[];
+    stepOrder?: StepSelector[];
+    disable: StepSelector[];
+    enable: StepSelector[];
     cwd: PathLike;
   }
 

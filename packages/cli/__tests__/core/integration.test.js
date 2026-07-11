@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
 import { ENGINE_DEFAULTS } from "../../src/lib/core/config/defaults.js";
 import { resolveConfig } from "../../src/lib/core/config/resolve-config.js";
 import { run } from "../../src/lib/core/engine.js";

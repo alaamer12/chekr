@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { unique } from "../../src/lib/helpers/collection/unique.js";
 
 describe("unique", () => {

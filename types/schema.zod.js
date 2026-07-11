@@ -40,6 +40,7 @@ const subCheckerConfigSchema = z.lazy(() => z.object({
 
 export const stepConfigSchema = z.object({
   id: checkId,
+  name: z.string().min(1).optional(),
   step: positiveInt.optional(),
   description: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -80,8 +81,12 @@ export const cliConfigPatchSchema = z.object({
   scanMode: z.enum(["full", "changed", "staged"]).optional(),
   include: z.array(globPattern).optional(),
   exclude: z.array(globPattern).optional(),
-  skip: z.array(checkId).optional(),
-  only: z.array(checkId).optional(),
+  skip: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
+  only: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
+  stepOrder: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
+  disable: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
+  enable: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
+  stepConfigs: z.record(z.record(z.unknown())).optional(),
   concurrency: positiveInt.optional(),
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { mergeConfig } from "../../src/lib/helpers/config/merge-config.js";
 
 describe("mergeConfig", () => {

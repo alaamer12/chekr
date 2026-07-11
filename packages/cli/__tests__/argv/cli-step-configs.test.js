@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { cliToConfigPatch, coerceConfigValue } from "../../src/argv/cli-to-config-patch.js";
 
 describe("coerceConfigValue", () => {

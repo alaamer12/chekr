@@ -2,27 +2,27 @@
  * Git diff / status edge cases (ported from toolkit check-violations-cache scenarios).
  * Mocks simple-git — no real repository required.
  */
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   buildStatusFingerprint,
   getChangedPathsSince,
   parseModifiedPathsFromStatus,
 } from "../../../src/lib/core/git/diff-cache.js";
 
-vi.mock("simple-git", () => {
+mock.module("simple-git", () => {
   const instance = {
-    checkIsRepo: vi.fn(),
-    revparse: vi.fn(),
-    raw: vi.fn(),
-    diff: vi.fn(),
+    checkIsRepo: mock(),
+    revparse: mock(),
+    raw: mock(),
+    diff: mock(),
   };
   globalThis.__chekrMockGit = instance;
   return {
-    default: vi.fn(() => instance),
+    default: mock(() => instance),
   };
 });
 
-/** @type {ReturnType<typeof vi.fn> & { checkIsRepo: ReturnType<typeof vi.fn>, revparse: ReturnType<typeof vi.fn>, raw: ReturnType<typeof vi.fn>, diff: ReturnType<typeof vi.fn> }} */
+/** @type {any} */
 const mockGit = globalThis.__chekrMockGit;
 
 import {
@@ -39,7 +39,7 @@ const CWD = "/mock/repo";
 
 describe("git-service edge cases (mocked simple-git)", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    // mockGit functions are mocks created via mock()
     mockGit.checkIsRepo.mockResolvedValue(true);
     mockGit.revparse.mockImplementation((args) => {
       if (args.includes("--abbrev-ref")) return Promise.resolve("main");
@@ -51,7 +51,11 @@ describe("git-service edge cases (mocked simple-git)", () => {
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    // Restore or clear if needed
+  });
+
+  afterAll(async () => {
+    // Restoration might hang
   });
 
   test("getGitContext returns null when not a repo", async () => {

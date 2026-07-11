@@ -112,6 +112,9 @@ By default the parent runs first, followed by children in declaration order. Set
 members settle and their violations are aggregated. Reports retain each child ID,
 its `parentId`, and nested progress context.
 
+See the complete [sub-checker families guide](docs/SUB_CHECKERS.md) for execution,
+inheritance, validation, caching, and reporter details.
+
 ### Inline ignore directives
 
 Suppress a matching step on one line with `// @chekr-ignore <selector>`:
@@ -153,6 +156,7 @@ export function myCheck(source, filePath, context) {
 | `chekr init` | Create `.chekr/` scaffold |
 | `chekr publish` | Publish rule to Marketplace |
 | `chekr install` | Install rule from Marketplace |
+| `chekr analyze` | Show run history & analysis |
 | `chekr fix` | Auto-fixers *(planned)* |
 
 Common flags: `--changed`, `--staged`, `--no-bail`, `--skip`, `--only`, `--gitignore`, `--reporter json`.
@@ -192,6 +196,7 @@ console.log(result.passed, result.violations.length);
 | [CLI](docs/CLI.md) | Commands and flags |
 | [Rule authoring](docs/RULE_AUTHORING.md) | Writing checks and fixes |
 | [Marketplace](docs/MARKETPLACE.md) | Publishing and installing rules |
+| [Analysis](docs/ANALYSIS.md) | Historical metrics and performance |
 | [Publishing](docs/PUBLISHING.md) | First npm publish |
 | [Contributing](docs/CONTRIBUTING.md) | Development setup |
 

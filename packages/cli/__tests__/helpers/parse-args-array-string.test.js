@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { parseArgsArrayString } from "../../src/lib/helpers/parse/parse-args-array-string.js";
 
 describe("parseArgsArrayString", () => {

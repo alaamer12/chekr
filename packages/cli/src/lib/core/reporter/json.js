@@ -1,9 +1,11 @@
 /**
  * @param {object} result
  */
-export function reportJson(result) {
-  console.log(formatJson(result));
+export function reportJson(result, output = consoleOutput()) {
+  output.write(formatJson(result));
 }
+
+function consoleOutput() { return { write: (value) => process.stdout.write(`${value}\n`) }; }
 
 /**
  * @param {any} result

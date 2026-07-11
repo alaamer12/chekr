@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { parseArgsArrayString } from "../../../src/lib/helpers/parse/parse-args-array-string.js";
 
 const TOKEN_COUNT = 10_000;

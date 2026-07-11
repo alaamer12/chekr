@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import * as helpers from "../../src/lib/helpers/index.js";
 
 describe("index exports", () => {

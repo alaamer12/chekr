@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { deriveFixExport } from "../../src/lib/helpers/naming/derive-fix-export.js";
 
 describe("deriveFixExport", () => {

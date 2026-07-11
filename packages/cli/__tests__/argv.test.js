@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { cliToConfigPatch } from "../src/argv/cli-to-config-patch.js";
 import { parseArgv } from "../src/argv/parse-argv.js";
 

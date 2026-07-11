@@ -1,8 +1,16 @@
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
 import { loadConfig, resolveConfig } from "../lib/core/engine.js";
 import { loadChecks, resolveStepOrder } from "../lib/core/loader.js";
+import { AnalysisRecorder } from "../lib/core/analysis/recorder.js";
 import { resolveStepSelector } from "../lib/helpers/index.js";
-import { bold, dim, fail, info } from "../lib/utils/index.js";
+import {
+  bold,
+  dim,
+  fail,
+  info,
+  pass as passColor,
+  fail as failColor,
+} from "../lib/utils/index.js";
 
 /**
  * Normalize a rule config entry into its default value and optional description.
@@ -179,41 +187,87 @@ export async function detailsCommand(flags, positionals, cwd) {
   const keys = Object.keys(ruleConfig);
 
   if (keys.length === 0) {
-    console.log(`\n${dim("This step declares no configurable constants.")}\n`);
-    return;
+    console.log(`\n${dim("This step declares no configurable constants.")}`);
+  } else {
+    console.log(`\n${bold("Configurable constants")}`);
+    for (const key of keys) {
+      const { value: ruleDefault, description } = describeEntry(ruleConfig[key]);
+      const hasOverride = Object.hasOwn(configOverrides, key);
+      const effective = hasOverride ? configOverrides[key] : ruleDefault;
+
+      console.log(`\n  ${bold(key)} = ${formatValue(effective)}`);
+      console.log(`    ${dim("default")}  ${formatValue(ruleDefault)}`);
+      if (hasOverride) {
+        console.log(
+          `    ${dim("config")}   ${formatValue(configOverrides[key])} ${dim("(chekr.config.js)")}`,
+        );
+      }
+      if (description) {
+        console.log(`    ${dim("about")}    ${description}`);
+      }
+    }
+
+    const exampleKey = keys[0];
+    const { value: exampleValue } = describeEntry(ruleConfig[exampleKey]);
+    console.log(`\n${bold("Override for a single run")}`);
+    console.log(info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`));
+    console.log(
+      dim(`  # selector may also be a name or number, e.g. --${stepNumber}.${exampleKey}=...`),
+    );
+
+    console.log(`\n${bold("Override in chekr.config.js")}`);
+    console.log(
+      dim(
+        `  steps: [{ id: "${check.id}", config: { ${exampleKey}: ${formatValue(exampleValue)} } }]`,
+      ),
+    );
   }
+  console.log("");
 
-  console.log(`\n${bold("Configurable constants")}`);
-  for (const key of keys) {
-    const { value: ruleDefault, description } = describeEntry(ruleConfig[key]);
-    const hasOverride = Object.hasOwn(configOverrides, key);
-    const effective = hasOverride ? configOverrides[key] : ruleDefault;
+    // Analysis History for this step
+  const analysisFile = /** @type {string | undefined} */ (config.analysisFile);
+  const recorder = new AnalysisRecorder(cwd, analysisFile);
+  const history = await recorder.getHistory();
+  const stepHistory = history.filter((r) => r.stepId === check.id);
 
-    console.log(`\n  ${bold(key)} = ${formatValue(effective)}`);
-    console.log(`    ${dim("default")}  ${formatValue(ruleDefault)}`);
-    if (hasOverride) {
+  if (stepHistory.length > 0) {
+    console.log(`\n${bold("Analysis History")}`);
+    console.log(
+      "  Timestamp                 Status  Files  Pass   Fail   Ignored  Violations  Duration",
+    );
+    console.log(
+      "  ------------------------  ------  -----  -----  -----  -------  ----------  --------",
+    );
+
+    const lastRecords = stepHistory.slice(-5);
+    for (const record of lastRecords) {
+      const timestamp = new Date(record.timestamp).toLocaleString();
+      const status = record.status === "pass" ? passColor("PASS") : failColor("FAIL");
+      const duration = `${record.duration}ms`.padStart(8);
+      const total = String(record.filesChecked).padStart(5);
+      const passCount = String(record.passCount).padStart(5);
+      const failCount = String(record.failCount).padStart(5);
+      const ignored = String(record.ignoreCount || 0).padStart(7);
+      const violations = String(record.totalViolations).padStart(10);
+
       console.log(
-        `    ${dim("config")}   ${formatValue(configOverrides[key])} ${dim("(chekr.config.js)")}`,
+        `  ${timestamp.padEnd(24)}  ${status}  ${total}  ${passCount}  ${failCount}  ${ignored}  ${violations}  ${duration}`,
       );
     }
-    if (description) {
-      console.log(`    ${dim("about")}    ${description}`);
+
+    if (stepHistory.length > 5) {
+      console.log(dim(`  ... and ${stepHistory.length - 5} more records.`));
     }
+
+    const avgDuration = stepHistory.reduce((sum, r) => sum + r.duration, 0) / stepHistory.length;
+    const totalPass = stepHistory.filter((r) => r.status === "pass").length;
+
+    console.log(`\n  ${bold("Step Stats")}`);
+    console.log(`  Total runs:   ${stepHistory.length}`);
+    console.log(
+      `  Success rate: ${((totalPass / stepHistory.length) * 100).toFixed(1)}% (${totalPass} pass, ${stepHistory.length - totalPass} fail)`,
+    );
+    console.log(`  Avg duration: ${avgDuration.toFixed(1)}ms`);
+    console.log("");
   }
-
-  const exampleKey = keys[0];
-  const { value: exampleValue } = describeEntry(ruleConfig[exampleKey]);
-  console.log(`\n${bold("Override for a single run")}`);
-  console.log(info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`));
-  console.log(
-    dim(`  # selector may also be a name or number, e.g. --${stepNumber}.${exampleKey}=...`),
-  );
-
-  console.log(`\n${bold("Override in chekr.config.js")}`);
-  console.log(
-    dim(
-      `  steps: [{ id: "${check.id}", config: { ${exampleKey}: ${formatValue(exampleValue)} } }]`,
-    ),
-  );
-  console.log("");
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { assertOneOf } from "../../src/lib/helpers/assert/assert-one-of.js";
 
 describe("assertOneOf", () => {
