@@ -81,7 +81,6 @@ export function legacyStepCachePath(cacheRoot, gitContext, stepName) {
 export function isStepCacheValid(stepCache, gitContext) {
   if (gitContext.forceFullScan) return false;
   if (!stepCache?.meta?.head) return false;
-  if (stepCache.meta.branch !== sanitizeBranchName(gitContext.branch)) return false;
   return true;
 }
 

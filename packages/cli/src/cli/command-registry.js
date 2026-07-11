@@ -8,6 +8,7 @@ import { publishCommand } from "../commands/publish.js";
 import { runCommand } from "../commands/run.js";
 import { detailsCommand, listStepCommand } from "../commands/step.js";
 import { validateCommand } from "../commands/validate.js";
+import { indexCommand } from "../commands/index.js";
 
 const booleanOptions = [
   { name: "force", description: "Overwrite existing files" },
@@ -22,6 +23,9 @@ const booleanOptions = [
   { name: "pass", description: "Exit with 0 even if checks fail" },
   { name: "keep-on", description: "Keep temporary files after run" },
   { name: "last-run", description: "Use files from the last run" },
+  { name: "full", description: "Force a full rebuild" },
+  { name: "status", description: "Show graph statistics" },
+  { name: "reset", description: "Delete the graph and rebuild" },
 ];
 
 const commonOptions = [
@@ -121,6 +125,13 @@ export const commandRegistry = [
     options: ["config"],
     positionals: 1,
     handler: detailsCommand,
+  },
+  {
+    name: "index",
+    description: "Build/update code graph for faster checks (experimental)",
+    options: ["full", "status", "reset"],
+    positionals: 0,
+    handler: indexCommand,
   },
 ];
 

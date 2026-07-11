@@ -7,8 +7,8 @@
  * @module graph/engine
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ALL_DDL, DROP_ALL, SCHEMA_VERSION } from "./schema.js";
 
 /**
@@ -49,7 +49,7 @@ async function loadDriver() {
     const require = createRequire(import.meta.url);
     const corePath = require.resolve("@ladybugdb/core");
     // Check if the native binary exists before importing
-    const coreDir = corePath.substring(0, corePath.lastIndexOf("/"));
+    const coreDir = dirname(corePath);
     const nativePath = join(coreDir, "lbugjs.node");
     if (!existsSync(nativePath)) {
       throw new Error("Native binary not found");
@@ -62,7 +62,7 @@ async function loadDriver() {
       const { createRequire } = await import("node:module");
       const require = createRequire(import.meta.url);
       const corePath = require.resolve("kuzu");
-      const coreDir = corePath.substring(0, corePath.lastIndexOf("/"));
+      const coreDir = dirname(corePath);
       const nativePath = join(coreDir, "kuzu_native.node");
       if (!existsSync(nativePath)) {
         throw new Error("Native binary not found");
