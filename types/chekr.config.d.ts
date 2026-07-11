@@ -221,6 +221,19 @@ declare module "chekr" {
     verbose?: boolean;
     cache?: boolean;
     cacheDir?: PathLike;
+    /** Code Graph Context (CGC) configuration for indexing and relationship analysis. */
+    cgc?: {
+      /** Directory to persist the graph database (default: ".chekr-graph"). */
+      persistDir?: PathLike;
+      /** Enable automatic indexing during runs (default: false). */
+      autoIndex?: boolean;
+      /** Max age of the index in milliseconds before it is considered stale (default: 7 days). */
+      staleThresholdMs?: number;
+      /** Include patterns for indexing (overrides global include). */
+      include?: GlobPattern[];
+      /** Exclude patterns for indexing (overrides global exclude). */
+      exclude?: GlobPattern[];
+    };
     analysis?: {
       retention?: {
         maxDays?: number;
@@ -263,6 +276,11 @@ declare module "chekr" {
     loadFileConfig?: boolean;
     pass?: boolean;
     keepOn?: boolean;
+    /** Code Graph Context (CGC) options. */
+    full?: boolean;
+    status?: boolean;
+    reset?: boolean;
+    json?: boolean;
   }
 
   /** After defaults + file + CLI merge. */
@@ -284,6 +302,7 @@ declare module "chekr" {
         | "verbose"
         | "cache"
         | "cacheDir"
+        | "cgc"
       >
     > {
     marketplace: {

@@ -29,6 +29,7 @@ export { SCHEMA_VERSION } from "./schema.js";
  * @property {number} maxDepth — max traversal depth (default: 5)
  * @property {boolean} suggestIndexing — show big-repo suggestion (default: true)
  * @property {number} bigRepoThreshold — file count to trigger suggestion (default: 500)
+ * @property {number} staleThresholdMs — graph staleness threshold in ms (default: 7 days)
  */
 
 /** @type {CGCConfig} */
@@ -41,6 +42,7 @@ export const CGC_DEFAULTS = {
   maxDepth: 5,
   suggestIndexing: true,
   bigRepoThreshold: 500,
+  staleThresholdMs: 7 * 24 * 60 * 60 * 1000, // 7 days
 };
 
 /**
@@ -66,6 +68,10 @@ export function resolveCGCConfig(userConfig) {
       typeof userConfig.bigRepoThreshold === "number"
         ? userConfig.bigRepoThreshold
         : CGC_DEFAULTS.bigRepoThreshold,
+    staleThresholdMs:
+      typeof userConfig.staleThresholdMs === "number"
+        ? userConfig.staleThresholdMs
+        : CGC_DEFAULTS.staleThresholdMs,
   };
 }
 
@@ -127,12 +133,26 @@ export async function runIndex({ files, cwd, config, commitHash = "", callbacks 
 
   // Determine if this is incremental or full
   const manifest = engine.getManifest();
-  const isIncremental = manifest && manifest.fileCount > 0;
+  let isIncremental = manifest && manifest.fileCount > 0;
+
+  // Check for staleness (inactivity)
+  if (isIncremental && manifest.lastIndexedAt) {
+    const lastIndexed = new Date(manifest.lastIndexedAt).getTime();
+    const age = Date.now() - lastIndexed;
+    const threshold = config.staleThresholdMs || CGC_DEFAULTS.staleThresholdMs;
+
+    if (age > threshold) {
+      const days = Math.floor(age / (1000 * 60 * 60 * 24));
+      if (callbacks.onInfo) {
+        callbacks.onInfo(`Graph index is stale (${days} days old). Forcing full re-index.`);
+      }
+      isIncremental = false;
+    }
+  }
 
   let stats;
-
   if (isIncremental) {
-    stats = await runIncrementalIndex({ files, cwd, engine, callbacks });
+    stats = await runIncrementalIndex({ files, cwd, engine, callbacks, config });
   } else {
     stats = await runFullIndex({ files, cwd, engine, callbacks });
   }
@@ -145,8 +165,10 @@ export async function runIndex({ files, cwd, config, commitHash = "", callbacks 
     lastIndexedCommit: commitHash,
     lastIndexedAt: new Date().toISOString(),
     fileCount: stats.indexed + stats.unchanged,
-    symbolCount: 0, // TODO: track from batch results
-    edgeCount: 0,
+    symbolCount: stats.isIncremental
+      ? (manifest?.symbolCount || 0) + stats.symbolCount
+      : stats.symbolCount,
+    edgeCount: stats.isIncremental ? (manifest?.edgeCount || 0) + stats.edgeCount : stats.edgeCount,
   });
 
   return { stats, engine };
@@ -172,6 +194,16 @@ async function runFullIndex({ files, cwd, engine, callbacks }) {
     onProgress: callbacks.onProgress,
   });
 
+  // Calculate symbol and edge counts
+  let symbolCount = 0;
+  let edgeCount = 0;
+  for (const result of results) {
+    if (result.symbols) symbolCount += result.symbols.length;
+    if (result.imports) edgeCount += result.imports.length;
+    // Each symbol export is also an edge in our schema (File)-[EXPORTS]->(Symbol)
+    if (result.symbols) edgeCount += result.symbols.length;
+  }
+
   // Persist to graph
   await persistResults(engine, results, cwd);
 
@@ -195,13 +227,15 @@ async function runFullIndex({ files, cwd, engine, callbacks }) {
     unchanged: 0,
     durationMs: 0,
     isIncremental: false,
+    symbolCount,
+    edgeCount,
   };
 }
 
 /**
  * Run an incremental index — only re-index changed/new files.
  */
-async function runIncrementalIndex({ files, cwd, engine, callbacks }) {
+async function runIncrementalIndex({ files, cwd, engine, callbacks, config }) {
   // Get current graph state
   const graphedFiles = new Map();
   try {
@@ -268,6 +302,16 @@ async function runIncrementalIndex({ files, cwd, engine, callbacks }) {
       onProgress: callbacks.onProgress,
     });
 
+    // Calculate delta for symbols and edges
+    // Note: This is an approximation for incremental, full count is refreshed on status
+    let symbolCount = 0;
+    let edgeCount = 0;
+    for (const result of results) {
+      if (result.symbols) symbolCount += result.symbols.length;
+      if (result.imports) edgeCount += result.imports.length;
+      if (result.symbols) edgeCount += result.symbols.length;
+    }
+
     // Remove old data for modified files before persisting new data
     for (const filePath of diff.modified) {
       await removeFileFromGraph(engine, filePath);
@@ -282,19 +326,36 @@ async function runIncrementalIndex({ files, cwd, engine, callbacks }) {
         }
       }
     }
+
+    return {
+      totalFiles: files.length,
+      indexed: plan.filesToIndex.length,
+      skipped: diff.unchanged.length,
+      warnings: 0,
+      added: diff.added.length,
+      modified: diff.modified.length,
+      removed: diff.removed.length,
+      unchanged: diff.unchanged.length,
+      durationMs: 0,
+      isIncremental: true,
+      symbolCount,
+      edgeCount,
+    };
   }
 
   return {
     totalFiles: files.length,
-    indexed: plan.filesToIndex.length,
+    indexed: 0,
     skipped: diff.unchanged.length,
     warnings: 0,
-    added: diff.added.length,
-    modified: diff.modified.length,
-    removed: diff.removed.length,
+    added: 0,
+    modified: 0,
+    removed: 0,
     unchanged: diff.unchanged.length,
     durationMs: 0,
     isIncremental: true,
+    symbolCount: 0,
+    edgeCount: 0,
   };
 }
 

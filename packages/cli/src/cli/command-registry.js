@@ -26,6 +26,7 @@ const booleanOptions = [
   { name: "full", description: "Force a full rebuild" },
   { name: "status", description: "Show graph statistics" },
   { name: "reset", description: "Delete the graph and rebuild" },
+  { name: "json", description: "Output in JSON format" },
 ];
 
 const commonOptions = [
@@ -129,7 +130,7 @@ export const commandRegistry = [
   {
     name: "index",
     description: "Build/update code graph for faster checks (experimental)",
-    options: ["full", "status", "reset"],
+    options: ["full", "status", "reset", "json"],
     positionals: 0,
     handler: indexCommand,
   },

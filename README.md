@@ -34,6 +34,10 @@ chekr run
 # Only changed files (git)
 chekr run --changed
 
+# Build relationship graph for cross-file checks
+chekr index
+chekr index --status
+
 # JSON report for CI
 chekr run --reporter json --report ./chekr-report.json
 ```

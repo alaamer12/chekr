@@ -151,6 +151,11 @@ export async function createGraphEngine(graphDir, _options = {}) {
   // Check schema version — rebuild if mismatched
   const manifest = readManifest(graphDir);
   if (manifest && manifest.schemaVersion !== SCHEMA_VERSION) {
+    console.warn(
+      `\n\x1b[33m⚠ [CGC] Schema mismatch detected (current: v${manifest.schemaVersion}, expected: v${SCHEMA_VERSION}).\x1b[0m`,
+    );
+    console.warn(`\x1b[33m  Rebuilding the graph database to ensure compatibility...\x1b[0m\n`);
+
     // Schema changed — drop and rebuild
     for (const ddl of DROP_ALL) {
       try {
@@ -159,6 +164,16 @@ export async function createGraphEngine(graphDir, _options = {}) {
         // Ignore drop errors for non-existent tables
       }
     }
+    // Update manifest with new version immediately to mark the reset
+    writeManifest(graphDir, {
+      schemaVersion: SCHEMA_VERSION,
+      engine: "ladybugdb",
+      lastIndexedCommit: "",
+      lastIndexedAt: "",
+      fileCount: 0,
+      symbolCount: 0,
+      edgeCount: 0,
+    });
   }
 
   // Ensure schema exists

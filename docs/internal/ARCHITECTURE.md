@@ -63,6 +63,10 @@ src/
   cache.js           ← file-level result caching
   reporter.js        ← formats and outputs results
   types.js           ← shared type definitions (JSDoc or .d.ts)
+  graph/             ← code graph context (CGC) engine
+    engine.js        ← native DB interface
+    indexer.js       ← symbol extraction
+    index.js         ← high-level orchestrator
   index.js           ← public API
 ```
 
@@ -298,7 +302,36 @@ This allows embedding chekr in editors, CI scripts, or other tools without going
 
 ---
 
-## 11. Dependency Philosophy
+## 12. Code Graph Context (CGC)
+
+CGC builds a persistent graph representation of the codebase using LadybugDB (or Kuzu as fallback). This enables analysis of relationships like imports, exports, and symbol usage that span multiple files.
+
+### Components
+
+- `graph/engine.js`: Interface to the native graph database. Handles DDL, schema versioning, and query execution.
+- `graph/indexer.js`: Extracts symbols and relationships from files and populates the graph.
+- `graph/index.js`: High-level orchestrator for full and incremental indexing.
+- `graph/diff.js`: Calculates which files need re-indexing based on git state and file hashes.
+
+### Data Model
+
+- `(File)` nodes: Represent source files with `path` and `hash`.
+- `(Symbol)` nodes: Represent exported symbols with `name` and `kind`.
+- `[:EXPORTS]` edges: `(File)-[:EXPORTS]->(Symbol)`.
+- `[:IMPORTS]` edges: `(File)-[:IMPORTS]->(Symbol)`.
+
+### Incremental Updates
+
+The indexer tracks file hashes and the last indexed commit. On subsequent runs, it only processes changed or new files, removing stale data for modified files before re-indexing.
+
+### Automatic Maintenance
+
+- **Schema Versioning**: If the internal schema changes, the graph is automatically wiped and rebuilt on next run.
+- **Staleness Detection**: If the index hasn't been updated for a period (default 7 days), a full re-index is triggered to ensure accuracy.
+
+---
+
+## 13. Dependency Philosophy
 
 `@chekr/core` has zero runtime dependencies beyond Node.js built-ins. The only optional dependency is `fast-glob` for file walking.
 

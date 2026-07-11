@@ -74,6 +74,13 @@ export const chekrConfigSchema = z.object({
   verbose: z.boolean().optional(),
   cache: z.boolean().optional(),
   cacheDir: pathLike.optional(),
+  cgc: z.object({
+    persistDir: pathLike.optional(),
+    autoIndex: z.boolean().optional(),
+    staleThresholdMs: z.number().optional(),
+    include: z.array(globPattern).optional(),
+    exclude: z.array(globPattern).optional(),
+  }).optional(),
   analysis: z.object({
     retention: z.object({
       maxDays: z.number().optional(),
@@ -120,6 +127,10 @@ export const cliConfigPatchSchema = z.object({
   loadFileConfig: z.boolean().optional(),
   pass: z.boolean().optional(),
   keepOn: z.boolean().optional(),
+  full: z.boolean().optional(),
+  status: z.boolean().optional(),
+  reset: z.boolean().optional(),
+  json: z.boolean().optional(),
 });
 
 /** @typedef {z.infer<typeof chekrConfigSchema>} ChekrConfigInput */

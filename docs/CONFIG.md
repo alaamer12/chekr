@@ -35,6 +35,11 @@ export default {
   verbose: false,
   cache: true,
   cacheDir: ".chekr-cache",
+  cgc: {
+    persistDir: ".chekr-graph",
+    autoIndex: true,
+    staleThresholdMs: 7 * 24 * 60 * 60 * 1000, // 7 days
+  },
   steps: [
     {
       id: "check_raw_colors",
@@ -78,7 +83,22 @@ export default {
 | `verbose` | `false` | Verbose reporting |
 | `cache` | `true` | Enable result cache |
 | `cacheDir` | `.chekr-cache` | Cache directory |
+| `cgc` | `null` | Code Graph Context settings (see below) |
 | `steps` | auto-discover | Ordered step list with per-step overrides |
+
+---
+
+## Code Graph Context (cgc)
+
+CGC enables relationship analysis by building a persistent graph of your codebase.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `persistDir` | `.chekr-graph` | Directory where the graph database is stored |
+| `autoIndex` | `false` | If `true`, runs indexing automatically during `chekr run` |
+| `staleThresholdMs` | `604800000` | Max age (7 days) before the index is considered stale and rebuilt |
+| `include` | global `include` | Override patterns for files to be indexed |
+| `exclude` | global `exclude` | Override patterns for files to be excluded from indexing |
 
 ---
 

@@ -93,6 +93,7 @@ export async function indexCommand(flags, _positionals, cwd) {
   const isStatus = flags.status === true;
   const isReset = flags.reset === true;
   const isFull = flags.full === true;
+  const isJson = flags.json === true;
   const verbose = flags.verbose === true;
 
   // Load config
@@ -114,7 +115,7 @@ export async function indexCommand(flags, _positionals, cwd) {
 
   // ─── Status mode ──────────────────────────────────────────────────────────
   if (isStatus) {
-    return printStatus(graphDir, cgcConfig);
+    return printStatus(graphDir, cgcConfig, isJson);
   }
 
   // ─── Reset mode ───────────────────────────────────────────────────────────
@@ -224,44 +225,104 @@ export async function indexCommand(flags, _positionals, cwd) {
 /**
  * Print graph status information.
  */
-async function printStatus(graphDir, cgcConfig) {
+async function printStatus(graphDir, cgcConfig, isJson = false) {
   const engine = await createGraphEngine(graphDir);
 
   if (!engine.isAvailable()) {
-    console.log(`${YELLOW}Graph engine not available.${RESET}`);
-    console.log(`Install: ${BOLD}bun add @ladybugdb/core${RESET}`);
+    if (isJson) {
+      console.log(JSON.stringify({ error: "Graph engine not available", available: false }));
+    } else {
+      console.log(`${YELLOW}Graph engine not available.${RESET}`);
+      console.log(`Install: ${BOLD}bun add @ladybugdb/core${RESET}`);
+    }
     return;
   }
 
   const manifest = engine.getManifest();
 
-  printHeader("Code Graph Status");
-
   if (!manifest || manifest.fileCount === 0) {
-    console.log(`  ${DIM}No graph index found.${RESET}`);
-    console.log(`  Run ${BOLD}chekr index${RESET} to build the graph.`);
+    if (isJson) {
+      console.log(
+        JSON.stringify({
+          error: "No graph index found",
+          manifest,
+          indexed: false,
+        }),
+      );
+    } else {
+      printHeader("Code Graph Status");
+      console.log(`  ${DIM}No graph index found.${RESET}`);
+      console.log(`  Run ${BOLD}chekr index${RESET} to build the graph.`);
+    }
     await engine.close();
     return;
   }
 
-  printStat("Engine", manifest.engine || "ladybugdb");
-  printStat("Schema version", String(manifest.schemaVersion));
-  printStat("Last indexed", manifest.lastIndexedAt || "unknown");
-  printStat("Last commit", manifest.lastIndexedCommit?.slice(0, 7) || "unknown");
-  printStat("Files indexed", String(manifest.fileCount));
-  printStat("Graph dir", cgcConfig.persistDir);
-
   // Query for more stats
+  let detailedStats = {};
   try {
-    const fileCount = await engine.query("MATCH (f:File) RETURN COUNT(f) AS count");
-    const symbolCount = await engine.query("MATCH (s:Symbol) RETURN COUNT(s) AS count");
-    const importCount = await engine.query("MATCH ()-[r:IMPORTS]->() RETURN COUNT(r) AS count");
+    const fileCountRows = await engine.query("MATCH (f:File) RETURN COUNT(f) AS count");
+    const symbolCountRows = await engine.query("MATCH (s:Symbol) RETURN COUNT(s) AS count");
+    const importCountRows = await engine.query("MATCH ()-[r:IMPORTS]->() RETURN COUNT(r) AS count");
+    const exportCountRows = await engine.query("MATCH ()-[r:EXPORTS]->() RETURN COUNT(r) AS count");
 
-    if (fileCount.length > 0) printStat("File nodes", String(fileCount[0].count));
-    if (symbolCount.length > 0) printStat("Symbol nodes", String(symbolCount[0].count));
-    if (importCount.length > 0) printStat("Import edges", String(importCount[0].count));
+    detailedStats = {
+      fileNodes: fileCountRows[0]?.count || 0,
+      symbolNodes: symbolCountRows[0]?.count || 0,
+      importEdges: importCountRows[0]?.count || 0,
+      exportEdges: exportCountRows[0]?.count || 0,
+    };
   } catch {
-    console.log(`  ${DIM}(Could not query graph for detailed stats)${RESET}`);
+    // Best-effort
+  }
+
+  // Calculate staleness
+  const lastIndexed = new Date(manifest.lastIndexedAt).getTime();
+  const ageMs = Date.now() - lastIndexed;
+  const daysOld = Math.floor(ageMs / (1000 * 60 * 60 * 24));
+  const isStale = ageMs > (cgcConfig.staleThresholdMs || 7 * 24 * 60 * 60 * 1000);
+
+  if (isJson) {
+    console.log(
+      JSON.stringify(
+        {
+          ...manifest,
+          ...detailedStats,
+          ageMs,
+          daysOld,
+          isStale,
+          status: isStale ? "stale" : "up-to-date",
+        },
+        null,
+        2,
+      ),
+    );
+    await engine.close();
+    return;
+  }
+
+  printHeader("Code Graph Status");
+  printStat("Engine", manifest.engine || "ladybugdb", YELLOW);
+  printStat("Schema version", `v${manifest.schemaVersion}`, CYAN);
+  printStat("Last indexed", manifest.lastIndexedAt || "unknown", DIM);
+  printStat("Last commit", manifest.lastIndexedCommit?.slice(0, 7) || "unknown", DIM);
+  printStat("Files indexed", String(manifest.fileCount), GREEN);
+  printStat("Graph dir", cgcConfig.persistDir, DIM);
+
+  console.log("");
+  if (detailedStats.fileNodes !== undefined)
+    printStat("File nodes", String(detailedStats.fileNodes), GREEN);
+  if (detailedStats.symbolNodes !== undefined)
+    printStat("Symbol nodes", String(detailedStats.symbolNodes), GREEN);
+  if (detailedStats.importEdges !== undefined)
+    printStat("Import edges", String(detailedStats.importEdges), BLUE);
+  if (detailedStats.exportEdges !== undefined)
+    printStat("Export edges", String(detailedStats.exportEdges), MAGENTA);
+
+  if (isStale) {
+    console.log(`\n  ${YELLOW}⚠ Graph is stale (${daysOld} days old). Consider re-indexing.${RESET}`);
+  } else {
+    console.log(`\n  ${GREEN}✓ Graph is up to date.${RESET}`);
   }
 
   await engine.close();

@@ -109,6 +109,35 @@ chekr validate
 ---
 
 ### `chekr init`
+
+---
+
+### `chekr index`
+
+Build or update the Code Graph Context (CGC) index. This enables relationship-aware checks (e.g. "find unused exports across the repo").
+
+```bash
+chekr index
+chekr index --status
+chekr index --status --json
+chekr index --reset
+chekr index --full
+```
+
+**Flags:**
+
+| Flag | Description |
+|------|-------------|
+| `--status` | Show graph statistics (nodes, edges, age, staleness) |
+| `--json` | Output status in machine-readable JSON format |
+| `--reset` | Delete the existing graph and rebuild from scratch |
+| `--full` | Force a full re-index (even if incremental is possible) |
+
+The index is automatically managed and supports incremental updates. It also includes automatic schema versioning and staleness detection (defaulting to 7 days).
+
+---
+
+### `chekr init`
 Scaffold `.chekr/checks`, `.chekr/fixes`, and `chekr.config.js`.
 
 ```bash
