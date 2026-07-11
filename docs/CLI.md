@@ -22,6 +22,8 @@ chekr run
 chekr run --changed
 chekr run --staged
 chekr run --no-bail
+chekr run --pass
+chekr run --keep-on
 chekr run --reporter json
 chekr run --report ./report.json
 chekr run src/
@@ -33,6 +35,8 @@ chekr run src/
 |------|--------------|
 | `--config <file>` | Load config from path |
 | `--no-bail` | `{ bail: false }` |
+| `--pass` | `{ bail: false }` |
+| `--keep-on` | Ignore large diff abort |
 | `--no-cache` | `{ cache: false }` |
 | `--clear-cache` | Delete cache dir before run |
 | `--concurrency N` | `{ concurrency: N }` |
@@ -73,13 +77,13 @@ List discovered checks.
 chekr list
 ```
 
-### `chekr --details <selector>`
+### `chekr details <selector>` (or `--details`)
 
 Show one step's ID, name, number, description, configuration values, defaults,
 and override examples.
 
 ```bash
-chekr --details raw-colors
+chekr details raw-colors
 chekr --details 6
 ```
 
@@ -105,11 +109,64 @@ chekr validate
 ---
 
 ### `chekr init`
-
 Scaffold `.chekr/checks`, `.chekr/fixes`, and `chekr.config.js`.
 
 ```bash
 chekr init
+```
+
+---
+
+### `chekr prune <selector>`
+
+Remove outdated or unreachable check results from the cache.
+
+```bash
+chekr prune
+chekr prune --step <id>
+```
+
+---
+
+### `chekr analysis [subcommand] [selector]`
+
+View analysis history, export metrics, or prune recorded data.
+
+```bash
+chekr analysis           # View recent analysis history
+chekr analysis all       # View all history
+chekr analysis <step>    # View history for a specific step
+chekr analysis prune     # Prune recorded history
+chekr analysis export    # Export history to JSON
+```
+
+**Flags:**
+
+| Flag | Description |
+|------|-------------|
+| `--analysis-file <f>` | Use a specific analysis file |
+| `--last-run` | Show full analysis for the last run |
+| `--limit <n>` | Limit number of records shown (default: 20) |
+
+---
+
+### `chekr install`
+
+Install checks from the marketplace registry.
+
+```bash
+chekr install
+chekr install <name>
+```
+
+---
+
+### `chekr publish`
+
+Publish local checks to the marketplace registry.
+
+```bash
+chekr publish
 ```
 
 ---
@@ -134,6 +191,9 @@ Not yet implemented (post-MVP).
 ```bash
 # Run all checks
 chekr run
+
+# Remove stale cache
+chekr prune
 
 # Only changed files
 chekr run --changed

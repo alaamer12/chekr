@@ -10,14 +10,15 @@ import { pass, warn, fail } from "../lib/utils/index.js";
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function pruneCommand(flags, positionals, cwd) {
+export async function pruneCommand(flags, positionals, cwd, context = {}) {
+  const logger = context.logger;
   const target = positionals[0];
   if (!target) {
-    console.log(fail("Error: Missing target for prune command."));
-    console.log("Usage: chekr prune <step-number | check-id | \"all\">");
-    process.exitCode = 1;
-    return;
+    logger?.error(fail("Error: Missing target for prune command."));
+    logger?.error("Usage: chekr prune <step-number | check-id | \"all\">");
+    return { passed: false };
   }
 
   const { patch } = cliToConfigPatch(flags, positionals);
@@ -39,10 +40,10 @@ export async function pruneCommand(flags, positionals, cwd) {
   if (target === "all") {
     try {
       await rm(absoluteCacheDir, { recursive: true, force: true });
-      console.log(pass(`Cache directory cleared: ${cacheDir}`));
+      logger?.info(pass(`Cache directory cleared: ${cacheDir}`));
     } catch (err) {
-      console.log(fail(`Failed to clear cache directory: ${err.message}`));
-      process.exitCode = 1;
+      logger?.error(fail(`Failed to clear cache directory: ${err.message}`));
+      return { passed: false };
     }
     return;
   }
@@ -53,20 +54,18 @@ export async function pruneCommand(flags, positionals, cwd) {
     const resolvedConfig = resolveConfig(fileConfig, patch, { cwd });
     const checksDir = /** @type {string} */ (resolvedConfig.checksDir ?? "./.chekr/checks");
     try {
-      const checks = await loadChecks(checksDir, cwd);
+      const checks = await loadChecks(checksDir, cwd, logger);
       const ordered = resolveStepOrder(checks, resolvedConfig);
       const resolvedId = resolveStepSelector(target, ordered);
       if (resolvedId) {
         targetCheckId = resolvedId;
       } else if (!ordered.some((c) => c.id === target)) {
-        console.log(fail(`Error: No active check found for selector "${target}".`));
-        process.exitCode = 1;
-        return;
+        logger?.error(fail(`Error: No active check found for selector "${target}".`));
+        return { passed: false };
       }
     } catch (err) {
-      console.log(fail(`Failed to load checks to resolve selector: ${err.message}`));
-      process.exitCode = 1;
-      return;
+      logger?.error(fail(`Failed to load checks to resolve selector: ${err.message}`));
+      return { passed: false };
     }
   }
 
@@ -87,17 +86,16 @@ export async function pruneCommand(flags, positionals, cwd) {
     }
   } catch (err) {
     if (err.code === "ENOENT") {
-      console.log(warn("Cache directory does not exist, nothing to prune."));
+      logger?.info(warn("Cache directory does not exist, nothing to prune."));
       return;
     }
-    console.log(fail(`Failed to read cache directory: ${err.message}`));
-    process.exitCode = 1;
-    return;
+    logger?.error(fail(`Failed to read cache directory: ${err.message}`));
+    return { passed: false };
   }
 
   if (deletedCount > 0) {
-    console.log(pass(`Pruned cache for check "${targetCheckId}" across ${deletedCount} cache folders.`));
+    logger?.info(pass(`Pruned cache for check "${targetCheckId}" across ${deletedCount} cache folders.`));
   } else {
-    console.log(warn(`No cache files found for check "${targetCheckId}".`));
+    logger?.info(warn(`No cache files found for check "${targetCheckId}".`));
   }
 }

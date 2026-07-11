@@ -6,6 +6,7 @@ import { setProgressContext } from "../core/progress.js";
  * @property {Set<string>} [unmodifiedFiles]
  * @property {unknown[]} [cachedViolations]
  * @property {string} [checkId]
+ * @property {import("../../cli/logger.js").Logger} [logger]
  */
 
 /**
@@ -40,6 +41,7 @@ export function createMeshOptimizer(context) {
   const unmodified = context?.unmodifiedFiles ?? new Set();
   const cachedViolations = Array.isArray(context?.cachedViolations) ? context.cachedViolations : [];
   const checkId = context?.checkId ?? "check";
+  const logger = context?.logger;
 
   let skippedPairs = 0;
   let used = false;
@@ -69,13 +71,13 @@ export function createMeshOptimizer(context) {
       if (!enabled) return;
 
       if (!isActive) {
-        console.log(
+        logger?.info(
           "  \u26a1 Mesh: building cache (first run) \u2014 will optimize on next run"
         );
         return;
       }
 
-      console.log(
+      logger?.info(
         `  \u26a1 Mesh ON: ${unmodified.size.toLocaleString()} clean files \u2192 skipping U\u00d7U pairs`
       );
     },

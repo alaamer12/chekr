@@ -11,31 +11,23 @@ import { runPreActions } from "./run-actions.js";
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function runCommand(flags, positionals, cwd) {
-  const knownCommands = new Set(["prune", "fix", "list", "validate", "init", "install", "publish"]);
-  if (positionals.length > 0 && knownCommands.has(positionals[0])) {
-    const subcmd = positionals[0];
-    const rest = positionals.slice(1).join(" ");
-    throw new Error(
-      `\n❌ Wrong invocation: "chekr run ${positionals.join(" ")}"\n` +
-      `   "${subcmd}" is a chekr subcommand, not a step filter.\n` +
-      `   Did you mean: chekr ${subcmd}${rest ? " " + rest : ""}\n`
-    );
-  }
-
+export async function runCommand(flags, positionals, cwd, context = {}) {
   const { patch, actions } = cliToConfigPatch(flags, positionals);
 
   const cacheDir = await resolveCacheDir(patch, cwd);
   const cacheDirAbs = toAbsolute(cacheDir, cwd);
   await mkdir(cacheDirAbs, { recursive: true });
   const lockPath = path.join(cacheDirAbs, ".chekr.lock");
-  const releaseLock = await acquireWorkspaceLock(lockPath);
+  const releaseLock = await acquireWorkspaceLock(lockPath, {
+    onInterrupt: () => context.logger?.warn("Run interrupted; workspace lock released."),
+  });
 
   try {
     await runPreActions(actions, cacheDirAbs);
 
-    const result = await run({ ...patch, cwd });
+    const result = await run({ ...patch, cwd, logger: context.logger });
 
     const reportFile = patch.reportFile;
     const hasJsonReport = typeof reportFile === "string" && reportFile.endsWith(".json");

@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
+import { logger as defaultLogger } from "../cli/logger.js";
 import { loadConfig, resolveConfig } from "../lib/core/engine.js";
 import { deriveCheckExport, deriveFixExport, toAbsolute } from "../lib/helpers/index.js";
 
@@ -10,7 +11,7 @@ import { deriveCheckExport, deriveFixExport, toAbsolute } from "../lib/helpers/i
  * @param {string[]} positionals
  * @param {string} cwd
  */
-export async function validateCommand(flags, positionals, cwd) {
+export async function validateCommand(flags, positionals, cwd, context = {}) {
   const { patch } = cliToConfigPatch(flags, positionals);
 
   let fileConfig = {};
@@ -28,22 +29,21 @@ export async function validateCommand(flags, positionals, cwd) {
 
   let fail = 0;
 
-  fail += await validateDir(toAbsolute(checksDir, cwd), "check_", deriveCheckExport);
+  fail += await validateDir(toAbsolute(checksDir, cwd), "check_", deriveCheckExport, context.logger);
 
-  fail += await validateDir(toAbsolute(fixesDir, cwd), "fix_", deriveFixExport);
+  fail += await validateDir(toAbsolute(fixesDir, cwd), "fix_", deriveFixExport, context.logger);
 
-  if (fail > 0) {
-    process.exitCode = 1;
-  }
+  return { passed: fail === 0 };
 }
 
 /**
  * @param {string} dir
  * @param {string} prefix
  * @param {(filename: string) => string} deriveExport
+ * @param {{ info?: (...values: unknown[]) => void }} [logger]
  * @returns {Promise<number>}
  */
-async function validateDir(dir, prefix, deriveExport) {
+async function validateDir(dir, prefix, deriveExport, logger = defaultLogger) {
   let entries = [];
   try {
     entries = await readdir(dir);
@@ -57,7 +57,7 @@ async function validateDir(dir, prefix, deriveExport) {
     if (!filename.endsWith(".js")) continue;
 
     if (!filename.startsWith(prefix)) {
-      console.log(`❌ ${filename} — filename must start with "${prefix}"`);
+      logger.info?.(`❌ ${filename} — filename must start with "${prefix}"`);
       fail++;
       continue;
     }
@@ -68,7 +68,7 @@ async function validateDir(dir, prefix, deriveExport) {
       mod = await import(pathToFileURL(filePath).href);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.log(`❌ ${filename} — failed to load: ${message}`);
+      logger.info?.(`❌ ${filename} — failed to load: ${message}`);
       fail++;
       continue;
     }
@@ -78,7 +78,7 @@ async function validateDir(dir, prefix, deriveExport) {
     const fnPrefix = prefix === "check_" ? "check" : "fix";
 
     if (typeof fn !== "function") {
-      console.log(`❌ ${filename} — no exported function ${exportName}(source, filePath)`);
+      logger.info?.(`❌ ${filename} — no exported function ${exportName}(source, filePath)`);
       fail++;
       continue;
     }
@@ -92,14 +92,14 @@ async function validateDir(dir, prefix, deriveExport) {
     );
 
     if (fnExports.length > 1 && prefix === "check_") {
-      console.log(
+      logger.info?.(
         `❌ ${filename} — exports ${fnExports.length} check functions: ${fnExports.join(", ")}`,
       );
       fail++;
       continue;
     }
 
-    console.log(`✅ ${filename} — exports ${exportName}(source, filePath)`);
+    logger.info?.(`✅ ${filename} — exports ${exportName}(source, filePath)`);
   }
 
   return fail;

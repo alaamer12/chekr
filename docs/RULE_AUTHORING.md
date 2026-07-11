@@ -102,7 +102,33 @@ const color = '#5B8FF9'
 // @chekr-ignore-end
 ```
 
-Block markers remain supported temporarily but are deprecated and produce a migration warning for each marker. Replace a block with an inline directive on each affected line; malformed selectors are ignored rather than broadening suppression.
+Block markers remain supported temporarily but are [DEPRECATED] and produce a migration warning for each marker. Replace a block with an inline directive on each affected line; malformed selectors are ignored rather than broadening suppression.
+
+---
+
+## Fixer Authoring
+
+```js
+// .chekr/fixes/fix_raw_colors.js
+
+export function fixRawColors(violation) {
+  return {
+    ...violation,
+    text: "import { color } from '@your-project/tokens'",
+  }
+}
+```
+
+---
+
+## Available Utilities
+
+```js
+import { walkFiles, buildIgnoredLines } from '@chekr/utils'
+```
+
+- `walkFiles(dir, callback)`: Recursive directory walker.
+- `buildIgnoredLines(source)`: Parses ignore directives, returns `Set<lineNumber>`.
 
 ---
 

@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import { open, readFile, unlink } from "node:fs/promises";
 
-export async function acquireWorkspaceLock(lockPath) {
+/**
+ * @param {string} lockPath
+ * @param {{ onInterrupt?: () => void }} [context]
+ */
+export async function acquireWorkspaceLock(lockPath, context = {}) {
   while (true) {
     try {
       const handle = await open(lockPath, "wx");
@@ -10,7 +14,7 @@ export async function acquireWorkspaceLock(lockPath) {
       const release = () => {
         try { fs.unlinkSync(lockPath); } catch { /* already released */ }
       };
-      const onInterrupt = () => { release(); process.exitCode = 1; };
+      const onInterrupt = () => { release(); context.onInterrupt?.(); };
       process.once("SIGINT", onInterrupt);
       return () => {
         process.removeListener("SIGINT", onInterrupt);

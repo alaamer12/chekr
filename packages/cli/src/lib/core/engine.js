@@ -4,6 +4,7 @@ import { resolveConfig } from "./config/resolve-config.js";
 import { loadChecks, resolveStepOrder } from "./loader.js";
 import { report } from "./reporter/index.js";
 import { runSteps } from "./runner.js";
+import { logger as defaultLogger } from "../../cli/logger.js";
 
 /**
  * Run the chekr engine.
@@ -26,15 +27,17 @@ export async function run(inputConfig = {}) {
 
   const { configPath, loadFileConfig, ...cliPatch } = inputConfig;
   const globalConfig = resolveConfig(fileConfig, cliPatch, { cwd });
+  const logger = inputConfig.logger ?? defaultLogger;
 
   const checksDir = /** @type {string} */ (globalConfig.checksDir) ?? "./.chekr/checks";
-  const checks = await loadChecks(checksDir, cwd);
+  const checks = await loadChecks(checksDir, cwd, logger);
   const ordered = resolveStepOrder(checks, globalConfig);
 
   // Resolve CLI `--<selector>.<KEY>` overrides to canonical check ids so the
   // per-step merge can look them up by id, isolated from same-named keys
   // declared in other steps.
   globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks);
+  globalConfig.logger = logger;
 
   const stepResults = await runSteps({
     checks: ordered,
@@ -87,7 +90,7 @@ function resolveStepConfigsById(stepConfigs, checks) {
   )) {
     const id = resolveStepSelector(selector, checks);
     if (!id) {
-      console.warn(
+      logger.warn(
         `\x1b[33m⚠️  Warning: --${selector}.* override targets unknown step "${selector}" (ignored).\x1b[0m`,
       );
       continue;

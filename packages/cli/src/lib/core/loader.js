@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { logger as defaultLogger } from "../../cli/logger.js";
 import { deriveCheckExport, resolveStepSelectors, toAbsolute } from "../helpers/index.js";
 
 /**
@@ -65,9 +66,10 @@ function extractRuleConfig(configExport) {
  * Discover and load check_*.js modules from checksDir.
  * @param {string} checksDir
  * @param {string} cwd
+ * @param {{ warn?: (...values: unknown[]) => void }} [logger]
  * @returns {Promise<LoadedCheck[]>}
  */
-export async function loadChecks(checksDir, cwd) {
+export async function loadChecks(checksDir, cwd, logger = defaultLogger) {
   const absoluteDir = toAbsolute(checksDir, cwd);
   let entries;
 
@@ -89,7 +91,7 @@ export async function loadChecks(checksDir, cwd) {
 
     const sourceCode = await readFile(filePath, "utf8");
     if (!sourceCode.includes("buildIgnoredLines(")) {
-      console.warn(
+      logger.warn?.(
         `\x1b[33m⚠️  Warning: ${filename} does not call buildIgnoredLines(). This script will ignore @chekr-ignore comments and may produce incorrect analysis.\x1b[0m`,
       );
     }

@@ -43,6 +43,11 @@ export default {
       include: ["src/**/*.{tsx,ts}"],
       enabled: true,
     },
+    {
+      id: "check_architecture",
+      subCheckers: [{ id: "check_import_boundaries" }],
+      parallel_family: true,
+    },
   ],
 };
 ```
@@ -59,10 +64,14 @@ export default {
 | `exclude` | `[]` | Glob exclude patterns |
 | `gitignore` | `null` | Path to ignore file, or `null` |
 | `scanPath` | `.` | Root path to scan |
+| `scanMode` | `full` | Scan mode: `full`, `changed`, or `staged` |
 | `bail` | `true` | Stop after first failing step |
 | `parallel` | `true` | Parallel file processing |
 | `concurrency` | `4` | Max parallel workers |
-| `ignoreMarker` | `@chekr-ignore` | Source ignore marker; typed inline selectors are preferred and block markers are deprecated |
+| `subCheckers` | `[]` | Nested check family definitions |
+| `parallel_family` | `false` | Run sub-checkers in parallel |
+| `marketplace` | `null` | Marketplace settings (`{ repository, branch }`) |
+| `ignoreMarker` | `@chekr-ignore` | Source ignore marker; typed inline selectors are preferred and block markers are [DEPRECATED] |
 | `reporter` | `default` | `default`, `json`, or `compact` |
 | `reportFile` | `null` | Optional report output path |
 | `verbose` | `false` | Verbose reporting |
@@ -74,16 +83,20 @@ export default {
 
 ## Ignore directive migration
 
-Use `// @chekr-ignore <selector>` (or the equivalent JSX/block comment form) on the violating line. Selectors are step IDs, positive step numbers, `all`, or space/comma-separated combinations. Legacy `-start`/`-end` blocks remain functional during migration but emit deprecation diagnostics.
+Use `// @chekr-ignore <selector>` (or the equivalent JSX/block comment form) on the violating line. Selectors are step IDs, positive step numbers, `all`, or space/comma-separated combinations. [DEPRECATED] Legacy `-start`/`-end` blocks remain functional during migration but emit deprecation diagnostics.
 
 ---
 
 ## Per-step overrides
 
-Each `steps[]` entry may override: `include`, `exclude`, `gitignore`, `extensions`, `scope`, `ignoreMarker`, `bail`, `concurrency`, `enabled`, `options`, `name`, `description`, and `config`.
+Each `steps[]` entry may override: `include`, `exclude`, `gitignore`, `extensions`, `scope`, `ignoreMarker`, `bail`, `concurrency`, `enabled`, `options`, `config`, `name`, `description`, and `subCheckers`.
 
-For the complete rule API, CLI syntax, selector rules, and inspection commands,
-see [Per-step configuration](PER_STEP_CONFIGURATION.md).
+| Field | Description |
+|-------|-------------|
+| `extensions` | File extensions to include (e.g. `['.tsx']`) |
+| `scope` | Path prefixes to limit file scope |
+| `options` | Record of arbitrary check options |
+| `config` | Rule-declared configurable constants |
 
 Step `id` must match the check filename: `check_raw_colors.js` → `id: "check_raw_colors"`.
 

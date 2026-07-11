@@ -4,7 +4,7 @@
  * @param {string[]} _positionals
  * @param {string} _cwd
  */
-export async function fixCommand(_flags, _positionals, _cwd) {
-  console.error("chekr fix is not yet implemented.");
-  process.exitCode = 1;
+export async function fixCommand(_flags, _positionals, _cwd, context = {}) {
+  context.logger?.error("chekr fix is not yet implemented.");
+  return { passed: false };
 }

@@ -53,8 +53,9 @@ function truncate(value, limit) {
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function listStepCommand(flags, positionals, cwd) {
+export async function listStepCommand(flags, positionals, cwd, context = {}) {
   const { patch } = cliToConfigPatch(flags, positionals);
   let fileConfig = {};
   try {
@@ -71,15 +72,15 @@ export async function listStepCommand(flags, positionals, cwd) {
   const ordered = resolveStepOrder(checks, config);
 
   if (ordered.length === 0) {
-    console.log("No checks discovered.");
+    context.logger?.info("No checks discovered.");
     return;
   }
 
-  console.log(`Steps (${ordered.length})\n`);
-  console.log(
+  context.logger?.info(`Steps (${ordered.length})\n`);
+  context.logger?.info(
     "  #   Name                      Description                                      Config",
   );
-  console.log(
+  context.logger?.info(
     "  --  ------------------------  ----------------------------------------------  --------------------",
   );
 
@@ -105,11 +106,11 @@ export async function listStepCommand(flags, positionals, cwd) {
         )
       : "—";
 
-    console.log(
+    context.logger?.info(
       `  ${String(stepNumber).padStart(2)}  ${truncate(name, 24).padEnd(24)}  ${description.padEnd(46)}  ${configSummary}`,
     );
   }
-  console.log("");
+  context.logger?.info("");
 }
 
 /**
@@ -118,14 +119,14 @@ export async function listStepCommand(flags, positionals, cwd) {
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function detailsCommand(flags, positionals, cwd) {
+export async function detailsCommand(flags, positionals, cwd, context = {}) {
   const selector = typeof flags.details === "string" ? flags.details : positionals[0];
   if (!selector) {
-    console.log(fail("Error: Missing step selector."));
-    console.log("Usage: chekr --details <step-id | step-name | step-number>");
-    process.exitCode = 1;
-    return;
+    context.logger?.error(fail("Error: Missing step selector."));
+    context.logger?.error("Usage: chekr --details <step-id | step-name | step-number>");
+    return { passed: false };
   }
 
   const { patch } = cliToConfigPatch(flags, positionals);
@@ -142,38 +143,36 @@ export async function detailsCommand(flags, positionals, cwd) {
   const config = resolveConfig(fileConfig, patch, { cwd });
   const checksDir = /** @type {string} */ (config.checksDir ?? "./.chekr/checks");
 
-  const checks = await loadChecks(checksDir, cwd);
+  const checks = await loadChecks(checksDir, cwd, context.logger);
   const ordered = resolveStepOrder(checks, config);
 
   if (checks.length === 0) {
-    console.log("No checks discovered.");
-    process.exitCode = 1;
-    return;
+    context.logger?.error("No checks discovered.");
+    return { passed: false };
   }
 
   const id = resolveStepSelector(selector, checks);
   const check = id ? checks.find((c) => c.id === id) : undefined;
 
   if (!check) {
-    console.log(fail(`Error: No step matches selector "${selector}".`));
-    console.log(dim("Run `chekr list` to see available steps."));
-    process.exitCode = 1;
-    return;
+    context.logger?.error(fail(`Error: No step matches selector "${selector}".`));
+    context.logger?.error(dim("Run `chekr list` to see available steps."));
+    return { passed: false };
   }
 
   const orderIndex = ordered.findIndex((c) => c.id === check.id);
   const stepNumber = check.step ?? (orderIndex >= 0 ? orderIndex + 1 : checks.indexOf(check) + 1);
 
-  console.log(bold(`\nStep ${stepNumber}: ${check.name ?? check.id}`));
-  console.log(`  ${dim("id")}      ${check.id}`);
-  if (check.name) console.log(`  ${dim("name")}    ${check.name}`);
-  console.log(`  ${dim("step")}    ${stepNumber}`);
-  console.log(`  ${dim("file")}    ${check.filename}`);
+  context.logger?.info(bold(`\nStep ${stepNumber}: ${check.name ?? check.id}`));
+  context.logger?.info(`  ${dim("id")}      ${check.id}`);
+  if (check.name) context.logger?.info(`  ${dim("name")}    ${check.name}`);
+  context.logger?.info(`  ${dim("step")}    ${stepNumber}`);
+  context.logger?.info(`  ${dim("file")}    ${check.filename}`);
 
   if (check.description) {
-    console.log(`\n${bold("Description")}`);
+    context.logger?.info(`\n${bold("Description")}`);
     for (const line of check.description.split("\n")) {
-      console.log(`  ${line}`);
+      context.logger?.info(`  ${line}`);
     }
   }
 
@@ -187,42 +186,42 @@ export async function detailsCommand(flags, positionals, cwd) {
   const keys = Object.keys(ruleConfig);
 
   if (keys.length === 0) {
-    console.log(`\n${dim("This step declares no configurable constants.")}`);
+    context.logger?.info(`\n${dim("This step declares no configurable constants.")}`);
   } else {
-    console.log(`\n${bold("Configurable constants")}`);
+    context.logger?.info(`\n${bold("Configurable constants")}`);
     for (const key of keys) {
       const { value: ruleDefault, description } = describeEntry(ruleConfig[key]);
       const hasOverride = Object.hasOwn(configOverrides, key);
       const effective = hasOverride ? configOverrides[key] : ruleDefault;
 
-      console.log(`\n  ${bold(key)} = ${formatValue(effective)}`);
-      console.log(`    ${dim("default")}  ${formatValue(ruleDefault)}`);
+      context.logger?.info(`\n  ${bold(key)} = ${formatValue(effective)}`);
+      context.logger?.info(`    ${dim("default")}  ${formatValue(ruleDefault)}`);
       if (hasOverride) {
-        console.log(
+        context.logger?.info(
           `    ${dim("config")}   ${formatValue(configOverrides[key])} ${dim("(chekr.config.js)")}`,
         );
       }
       if (description) {
-        console.log(`    ${dim("about")}    ${description}`);
+        context.logger?.info(`    ${dim("about")}    ${description}`);
       }
     }
 
     const exampleKey = keys[0];
     const { value: exampleValue } = describeEntry(ruleConfig[exampleKey]);
-    console.log(`\n${bold("Override for a single run")}`);
-    console.log(info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`));
-    console.log(
+    context.logger?.info(`\n${bold("Override for a single run")}`);
+    context.logger?.info(info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`));
+    context.logger?.info(
       dim(`  # selector may also be a name or number, e.g. --${stepNumber}.${exampleKey}=...`),
     );
 
-    console.log(`\n${bold("Override in chekr.config.js")}`);
-    console.log(
+    context.logger?.info(`\n${bold("Override in chekr.config.js")}`);
+    context.logger?.info(
       dim(
         `  steps: [{ id: "${check.id}", config: { ${exampleKey}: ${formatValue(exampleValue)} } }]`,
       ),
     );
   }
-  console.log("");
+  context.logger?.info("");
 
     // Analysis History for this step
   const analysisFile = /** @type {string | undefined} */ (config.analysisFile);
@@ -231,11 +230,11 @@ export async function detailsCommand(flags, positionals, cwd) {
   const stepHistory = history.filter((r) => r.stepId === check.id);
 
   if (stepHistory.length > 0) {
-    console.log(`\n${bold("Analysis History")}`);
-    console.log(
+    context.logger?.info(`\n${bold("Analysis History")}`);
+    context.logger?.info(
       "  Timestamp                 Status  Files  Pass   Fail   Ignored  Violations  Duration",
     );
-    console.log(
+    context.logger?.info(
       "  ------------------------  ------  -----  -----  -----  -------  ----------  --------",
     );
 
@@ -250,24 +249,24 @@ export async function detailsCommand(flags, positionals, cwd) {
       const ignored = String(record.ignoreCount || 0).padStart(7);
       const violations = String(record.totalViolations).padStart(10);
 
-      console.log(
+      context.logger?.info(
         `  ${timestamp.padEnd(24)}  ${status}  ${total}  ${passCount}  ${failCount}  ${ignored}  ${violations}  ${duration}`,
       );
     }
 
     if (stepHistory.length > 5) {
-      console.log(dim(`  ... and ${stepHistory.length - 5} more records.`));
+      context.logger?.info(dim(`  ... and ${stepHistory.length - 5} more records.`));
     }
 
     const avgDuration = stepHistory.reduce((sum, r) => sum + r.duration, 0) / stepHistory.length;
     const totalPass = stepHistory.filter((r) => r.status === "pass").length;
 
-    console.log(`\n  ${bold("Step Stats")}`);
-    console.log(`  Total runs:   ${stepHistory.length}`);
-    console.log(
+    context.logger?.info(`\n  ${bold("Step Stats")}`);
+    context.logger?.info(`  Total runs:   ${stepHistory.length}`);
+    context.logger?.info(
       `  Success rate: ${((totalPass / stepHistory.length) * 100).toFixed(1)}% (${totalPass} pass, ${stepHistory.length - totalPass} fail)`,
     );
-    console.log(`  Avg duration: ${avgDuration.toFixed(1)}ms`);
-    console.log("");
+    context.logger?.info(`  Avg duration: ${avgDuration.toFixed(1)}ms`);
+    context.logger?.info("");
   }
 }

@@ -207,7 +207,7 @@ Command handlers return testable results while shared runtime concerns are isola
 - Make `index.js` the sole owner of final error rendering and exit-code mapping; remove direct `process.exit` calls from command logic.
 - Add unit and integration coverage for stale locks, cleanup on failure, cache clearing, report-file semantics, and interrupted runs.
 
-### * Step 5: Build structured reporters and finish focused core cleanup
+### ✓ Step 5: Build structured reporters and finish focused core cleanup
 Human-readable output, compact output, and JSON output consume a shared semantic model with stable layout behavior.
 - Extract step status classification, violation normalization, occurrence rendering, diagnostics, and summary data into a presentation model.
 - Add reusable terminal layout primitives for columns, indentation, headings, separators, and labels; remove dot-repeat alignment from `reporter/default.js`.
@@ -215,7 +215,7 @@ Human-readable output, compact output, and JSON output consume a shared semantic
 - Review engine/config/loader/scanner/runner boundaries for only the remaining duplicated validation and orchestration policies, extracting focused helpers where they reduce concepts rather than relocate them.
 - Add reporter parity/edge-case tests, then run the full lint, typecheck, test, and smoke verification suite.
 
-###   Step 6: Establish dedicated logging and composable reporter primitives
+### ✓ Step 6: Establish dedicated logging and composable reporter primitives
 All user-facing output flows through an injectable logger or reporter writer, and terminal layout exposes reusable `table`, `column`, `row`, `heading`, `status`, and `separator` functions.
 - Add a small logger boundary with stdout/stderr levels, child context, and test-friendly writers.
 - Remove direct console writes from reporter modules and the CLI bootstrap.

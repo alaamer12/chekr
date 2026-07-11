@@ -8,8 +8,9 @@ import { toAbsolute } from "../lib/helpers/index.js";
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function listCommand(flags, positionals, cwd) {
+export async function listCommand(flags, positionals, cwd, context = {}) {
   const { patch } = cliToConfigPatch(flags, positionals);
 
   let fileConfig = {};
@@ -29,7 +30,7 @@ export async function listCommand(flags, positionals, cwd) {
   try {
     entries = await readdir(absoluteDir);
   } catch {
-    console.log("No checks directory found.");
+    context.logger?.info("No checks directory found.");
     return;
   }
 
@@ -38,16 +39,16 @@ export async function listCommand(flags, positionals, cwd) {
     .sort();
 
   if (checkFiles.length === 0) {
-    console.log("No checks discovered.");
+    context.logger?.info("No checks discovered.");
     return;
   }
 
   const configSteps = Array.isArray(config.steps) ? config.steps : [];
   const stepById = new Map(configSteps.map((s) => [/** @type {{ id: string }} */ (s).id, s]));
 
-  console.log(`Discovered checks (${checkFiles.length})\n`);
-  console.log("  Step  ID                        File");
-  console.log("  ----  ------------------------  ----------------------------------------------");
+  context.logger?.info(`Discovered checks (${checkFiles.length})\n`);
+  context.logger?.info("  Step  ID                        File");
+  context.logger?.info("  ----  ------------------------  ----------------------------------------------");
 
   let index = 1;
   for (const filename of checkFiles) {
@@ -55,7 +56,7 @@ export async function listCommand(flags, positionals, cwd) {
     const stepConfig = stepById.get(id);
     const stepNum = stepConfig?.step !== undefined ? String(stepConfig.step) : String(index);
     const relPath = path.join(checksDir, filename).replace(/\\/g, "/");
-    console.log(`  ${stepNum.padEnd(4)}  ${id.padEnd(26)}  ${relPath}`);
+    context.logger?.info(`  ${stepNum.padEnd(4)}  ${id.padEnd(26)}  ${relPath}`);
     index++;
   }
 }

@@ -9,8 +9,10 @@ import { ConfigError } from "../lib/helpers/config/validate-config.js";
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function publishCommand(flags, positionals, cwd) {
+export async function publishCommand(flags, positionals, cwd, context = {}) {
+  const logger = context.logger;
   const checkId = positionals[0];
   if (!checkId) {
     throw new Error("Missing check ID. Usage: chekr publish <check-id>");
@@ -36,7 +38,7 @@ export async function publishCommand(flags, positionals, cwd) {
 
   const meta = validateMarketplaceMeta({ ...publishMeta, id: checkId });
 
-  console.log(`Publishing ${meta.name} (v${meta.version}) to ${marketplace.repository}...`);
+  logger?.info(`Publishing ${meta.name} (v${meta.version}) to ${marketplace.repository}...`);
 
   const [owner, repo] = marketplace.repository.split("/");
   const branch = marketplace.branch || "main";
@@ -70,7 +72,7 @@ export async function publishCommand(flags, positionals, cwd) {
     const content = await readFile(localPath);
     const remotePath = `rules/${meta.id}/${fileMap.dest}`;
 
-    console.log(`  Uploading ${fileMap.dest}...`);
+    logger?.info(`  Uploading ${fileMap.dest}...`);
     await uploadToGitHub(owner, repo, remotePath, content, branch, token, `Publish ${meta.id}: ${fileMap.dest}`);
   }
 
@@ -82,7 +84,7 @@ export async function publishCommand(flags, positionals, cwd) {
     registry.push(meta);
   }
 
-  console.log("  Updating registry.json...");
+  logger?.info("  Updating registry.json...");
   const newRegistryContent = JSON.stringify(registry, null, 2);
   await uploadToGitHub(
     owner,
@@ -95,7 +97,7 @@ export async function publishCommand(flags, positionals, cwd) {
     registrySha
   );
 
-  console.log(`\nSuccessfully published ${meta.id} v${meta.version}`);
+  logger?.info(`\nSuccessfully published ${meta.id} v${meta.version}`);
 }
 
 /**

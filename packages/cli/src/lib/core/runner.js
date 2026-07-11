@@ -343,7 +343,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
         const result = rawResult instanceof Promise ? await rawResult : rawResult;
 
         if (optimize && !isMeshResult(result)) {
-          console.log(
+          globalConfig.logger?.warn(
             warn(
               `\u26a1 optimize: true on ${check.id} but createMeshOptimizer() was not used — pair skipping disabled`,
             ),
@@ -700,7 +700,7 @@ export async function runSteps({ checks, globalConfig }) {
     const gitOk = await isGitAvailable(cwd);
     if (!gitOk) {
       if (verbose) {
-        console.log(warn("git not found or not a repository — running full scan without cache."));
+        globalConfig.logger?.warn(warn("git not found or not a repository — running full scan without cache."));
       }
       _cacheEnabled = false;
     } else {
@@ -764,7 +764,7 @@ export async function runSteps({ checks, globalConfig }) {
             }
           } else {
             if (verbose) {
-              console.log(warn("Failed to diff against cached commit. Falling back to full scan."));
+              globalConfig.logger?.warn(warn("Failed to diff against cached commit. Falling back to full scan."));
             }
             branchMeta = null;
             gitContext.forceFullScan = true;
@@ -772,7 +772,7 @@ export async function runSteps({ checks, globalConfig }) {
         }
 
         if (!quiet || verbose) {
-          console.log(
+          globalConfig.logger?.info(
             dim(formatIncrementalCacheBanner(gitContext, branchMeta, modifiedPaths.size)),
           );
         }
@@ -784,7 +784,7 @@ export async function runSteps({ checks, globalConfig }) {
     _cancelled = true;
     clearProgress();
     if (_cacheEnabled && _activeGitContext && _activeStepId) {
-      process.stderr.write(warn(`\nInterrupted ${_activeStepId}! Run aborted.\n`));
+      globalConfig.logger?.warn(warn(`\nInterrupted ${_activeStepId}! Run aborted.\n`));
     }
     // We don't process.exit(1) here anymore to allow finally block (flush) to run.
   };
@@ -857,7 +857,7 @@ export async function runSteps({ checks, globalConfig }) {
       if (result.status === "fail" && bail !== false) {
         if (!quiet) {
           printViolations(result.violations);
-          console.log(
+          globalConfig.logger?.error(
             fail(
               `\n${result.violations.length} violations found. Fix Step ${result.step} before continuing.`,
             ),

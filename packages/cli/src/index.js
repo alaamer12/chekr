@@ -34,7 +34,7 @@ async function main() {
     }
 
     const invocation = resolveInvocation(parsed);
-    const result = await invocation.handler(invocation.flags, invocation.positionals, cwd);
+    const result = await invocation.handler(invocation.flags, invocation.positionals, cwd, { logger });
     if (result && result.passed === false && !String(invocation.flags.report ?? "").endsWith(".json")) process.exitCode = 1;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

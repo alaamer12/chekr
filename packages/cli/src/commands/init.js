@@ -51,8 +51,9 @@ export default {
  * @param {Record<string, string | boolean>} _flags
  * @param {string[]} _positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function initCommand(_flags, _positionals, cwd) {
+export async function initCommand(_flags, _positionals, cwd, context = {}) {
   const checksDir = path.join(cwd, ".chekr", "checks");
   const fixesDir = path.join(cwd, ".chekr", "fixes");
 
@@ -63,8 +64,8 @@ export async function initCommand(_flags, _positionals, cwd) {
   await writeFile(path.join(fixesDir, "fix_example.js"), FIX_TEMPLATE);
   await writeFile(path.join(cwd, "chekr.config.js"), CONFIG_TEMPLATE);
 
-  console.log("Created:");
-  console.log("  .chekr/checks/check_example.js");
-  console.log("  .chekr/fixes/fix_example.js");
-  console.log("  chekr.config.js");
+  context.logger?.info("Created:");
+  context.logger?.info("  .chekr/checks/check_example.js");
+  context.logger?.info("  .chekr/fixes/fix_example.js");
+  context.logger?.info("  chekr.config.js");
 }

@@ -9,8 +9,10 @@ import readline from "node:readline";
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function installCommand(flags, positionals, cwd) {
+export async function installCommand(flags, positionals, cwd, context = {}) {
+  const logger = context.logger;
   const checkId = positionals[0];
   if (!checkId) {
     throw new Error("Missing check ID. Usage: chekr install <check-id>");
@@ -29,7 +31,7 @@ export async function installCommand(flags, positionals, cwd) {
   const token = process.env.GITHUB_TOKEN;
 
   // 1. Fetch registry
-  console.log(`Fetching registry from ${marketplace.repository}...`);
+  logger?.info(`Fetching registry from ${marketplace.repository}...`);
   const registryUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/registry.json`;
   const fetchOptions = token ? { headers: { Authorization: `token ${token}` } } : {};
   const registryRes = await fetch(registryUrl, fetchOptions);
@@ -51,18 +53,18 @@ export async function installCommand(flags, positionals, cwd) {
 
   if (installed && !flags.force) {
     if (installed.version === entry.version) {
-      console.log(`${checkId} v${entry.version} is already installed. Use --force to reinstall.`);
+      logger?.info(`${checkId} v${entry.version} is already installed. Use --force to reinstall.`);
       return;
     } else {
       const proceed = await askQuestion(`Upgrade available: v${installed.version} -> v${entry.version}. Proceed? [y/N] `);
       if (proceed.toLowerCase() !== "y") {
-        console.log("Installation cancelled.");
+        logger?.info("Installation cancelled.");
         return;
       }
     }
   }
 
-  console.log(`Installing ${entry.name} v${entry.version}...`);
+  logger?.info(`Installing ${entry.name} v${entry.version}...`);
 
   const installedFiles = [];
   const tempFiles = [];
@@ -71,7 +73,7 @@ export async function installCommand(flags, positionals, cwd) {
     // 3. Download and write files
     for (const fileMap of entry.files) {
       const fileUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/rules/${entry.id}/${fileMap.dest}`;
-      console.log(`  Downloading ${fileMap.dest}...`);
+      logger?.info(`  Downloading ${fileMap.dest}...`);
       
       const fileRes = await fetch(fileUrl, fetchOptions);
       if (!fileRes.ok) {
@@ -103,10 +105,10 @@ export async function installCommand(flags, positionals, cwd) {
     });
     await writeLockFile(cwd, lockFile);
 
-    console.log(`\nSuccessfully installed ${entry.id} v${entry.version}`);
+    logger?.info(`\nSuccessfully installed ${entry.id} v${entry.version}`);
   } catch (err) {
-    console.error(`\nInstallation failed: ${err.message}`);
-    console.log("Cleaning up temporary files...");
+    logger?.error(`\nInstallation failed: ${err.message}`);
+    logger?.info("Cleaning up temporary files...");
     for (const { temp } of tempFiles) {
       try { await unlink(temp); } catch {}
     }

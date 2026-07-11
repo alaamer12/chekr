@@ -17,18 +17,18 @@ import {
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
  */
-export async function analysisCommand(flags, positionals, cwd) {
+export async function analysisCommand(flags, positionals, cwd, context = {}) {
+  const logger = context.logger;
   const subcommand = positionals[0];
 
   if (subcommand === "prune") {
-    await pruneAnalysisCommand(flags, positionals.slice(1), cwd);
-    return;
+    return pruneAnalysisCommand(flags, positionals.slice(1), cwd, logger);
   }
 
   if (subcommand === "export") {
-    await exportAnalysisCommand(flags, positionals.slice(1), cwd);
-    return;
+    return exportAnalysisCommand(flags, positionals.slice(1), cwd, logger);
   }
 
   const analysisFile = /** @type {string | undefined} */ (flags["analysis-file"]);
@@ -36,7 +36,7 @@ export async function analysisCommand(flags, positionals, cwd) {
   const history = await recorder.getHistory();
 
   if (history.length === 0) {
-    console.log(dim("No analysis history found."));
+    logger?.info(dim("No analysis history found."));
     return;
   }
 
@@ -44,7 +44,7 @@ export async function analysisCommand(flags, positionals, cwd) {
   const isLastRun = flags["last-run"] === true;
 
   if (isLastRun) {
-    await showLastRunAnalysis(history, selector);
+    await showLastRunAnalysis(history, selector, logger);
     return;
   }
 
@@ -53,23 +53,23 @@ export async function analysisCommand(flags, positionals, cwd) {
     : history;
 
   if (filteredHistory.length === 0) {
-    console.log(warn(`No analysis history found for selector "${selector}".`));
+    logger?.info(warn(`No analysis history found for selector "${selector}".`));
     return;
   }
 
   const limit = typeof flags.limit === "string" ? parseInt(flags.limit, 10) : 20;
   const lastRecords = filteredHistory.slice(-limit);
 
-  console.log(
+  logger?.info(
     bold(
       `\nAnalysis History ${selector ? `for "${selector}" ` : ""}(last ${lastRecords.length} records)\n`,
     ),
   );
 
-  console.log(
+  logger?.info(
     "  Timestamp                 Step                      Status  Files  Pass   Fail   Ignored  Violations  Duration",
   );
-  console.log(
+  logger?.info(
     "  ------------------------  ------------------------  ------  -----  -----  -----  -------  ----------  --------",
   );
 
@@ -84,7 +84,7 @@ export async function analysisCommand(flags, positionals, cwd) {
     const ignored = String(record.ignoreCount || 0).padStart(7);
     const violations = String(record.totalViolations).padStart(10);
 
-    console.log(
+    logger?.info(
       `  ${timestamp.padEnd(24)}  ${name}  ${status}  ${total}  ${pass}  ${failCount}  ${ignored}  ${violations}  ${duration}`,
     );
   }
@@ -94,13 +94,13 @@ export async function analysisCommand(flags, positionals, cwd) {
   const totalPass = history.filter((r) => r.status === "pass").length;
   const totalFail = history.filter((r) => r.status === "fail").length;
 
-  console.log(`\n${bold("Aggregate Stats")}`);
-  console.log(`  Total runs:      ${history.length}`);
-  console.log(
+  logger?.info(`\n${bold("Aggregate Stats")}`);
+  logger?.info(`  Total runs:      ${history.length}`);
+  logger?.info(
     `  Success rate:    ${((totalPass / history.length) * 100).toFixed(1)}% (${totalPass} pass, ${totalFail} fail)`,
   );
-  console.log(`  Avg duration:    ${avgDuration.toFixed(1)}ms`);
-  console.log("");
+  logger?.info(`  Avg duration:    ${avgDuration.toFixed(1)}ms`);
+  logger?.info("");
 }
 
 /**
@@ -108,7 +108,7 @@ export async function analysisCommand(flags, positionals, cwd) {
  * @param {import('chekr').StepAnalysis[]} history
  * @param {string} [selector]
  */
-async function showLastRunAnalysis(history, selector) {
+async function showLastRunAnalysis(history, selector, logger) {
   // A "run" might consist of multiple steps recorded with same/similar timestamp.
   // We'll take the latest timestamp and find all records within 1 second of it.
   const latestTimestamp = new Date(history[history.length - 1].timestamp).getTime();
@@ -121,14 +121,14 @@ async function showLastRunAnalysis(history, selector) {
     : lastRunRecords;
 
   if (filteredRecords.length === 0) {
-    console.log(warn(`No records found for the last run${selector ? ` matching "${selector}"` : ""}.`));
+    logger?.info(warn(`No records found for the last run${selector ? ` matching "${selector}"` : ""}.`));
     return;
   }
 
-  console.log(bold(`\nFull Analysis for Last Run (${new Date(latestTimestamp).toLocaleString()})\n`));
+  logger?.info(bold(`\nFull Analysis for Last Run (${new Date(latestTimestamp).toLocaleString()})\n`));
 
   for (const record of filteredRecords) {
-    printRecordDetails(record);
+    printRecordDetails(record, 0, logger);
   }
 }
 
@@ -136,31 +136,31 @@ async function showLastRunAnalysis(history, selector) {
  * @param {import('chekr').StepAnalysis} record
  * @param {number} depth
  */
-function printRecordDetails(record, depth = 0) {
+function printRecordDetails(record, depth = 0, logger) {
   const indent = "  ".repeat(depth);
   const status = record.status === "pass" ? passColor("PASS") : failColor("FAIL");
   
-  console.log(`${indent}${bold(record.name)} [${record.stepId}] — ${status}`);
-  console.log(`${indent}  Metrics: ${record.filesChecked} files, ${record.passCount} pass, ${record.failCount} fail, ${record.ignoreCount} ignored, ${record.totalViolations} violations`);
+  logger?.info(`${indent}${bold(record.name)} [${record.stepId}] — ${status}`);
+  logger?.info(`${indent}  Metrics: ${record.filesChecked} files, ${record.passCount} pass, ${record.failCount} fail, ${record.ignoreCount} ignored, ${record.totalViolations} violations`);
   if (record.duration > 0) {
-    console.log(`${indent}  Duration: ${record.duration}ms`);
+    logger?.info(`${indent}  Duration: ${record.duration}ms`);
   }
 
   if (record.config && Object.keys(record.config).length > 0) {
-    console.log(`${indent}  Configuration:`);
+    logger?.info(`${indent}  Configuration:`);
     for (const [key, value] of Object.entries(record.config)) {
       if (key === "subCheckers") continue;
-      console.log(`${indent}    ${dim(key)}: ${JSON.stringify(value)}`);
+      logger?.info(`${indent}    ${dim(key)}: ${JSON.stringify(value)}`);
     }
   }
 
   if (record.children && record.children.length > 0) {
-    console.log(`${indent}  Subcheckers:`);
+    logger?.info(`${indent}  Subcheckers:`);
     for (const child of record.children) {
-      printRecordDetails(child, depth + 2);
+      printRecordDetails(child, depth + 2, logger);
     }
   }
-  console.log("");
+  logger?.info("");
 }
 
 /**
@@ -168,14 +168,14 @@ function printRecordDetails(record, depth = 0) {
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {import("../cli/logger.js").Logger} [logger]
  */
-async function pruneAnalysisCommand(flags, positionals, cwd) {
+async function pruneAnalysisCommand(flags, positionals, cwd, logger) {
   const target = positionals[0];
   if (!target) {
-    console.log(fail("Error: Missing target for analysis prune."));
-    console.log("Usage: chekr analysis prune <step-id | \"all\">");
-    process.exitCode = 1;
-    return;
+    logger?.error(fail("Error: Missing target for analysis prune."));
+    logger?.error("Usage: chekr analysis prune <step-id | \"all\">");
+    return { passed: false };
   }
 
   const analysisFile = /** @type {string | undefined} */ (flags["analysis-file"]);
@@ -183,7 +183,7 @@ async function pruneAnalysisCommand(flags, positionals, cwd) {
   const history = await recorder.getHistory();
 
   if (history.length === 0) {
-    console.log(warn("No analysis history to prune."));
+    logger?.info(warn("No analysis history to prune."));
     return;
   }
 
@@ -195,12 +195,12 @@ async function pruneAnalysisCommand(flags, positionals, cwd) {
   }
 
   if (newHistory.length === history.length) {
-    console.log(warn(`No records found for target "${target}".`));
+    logger?.info(warn(`No records found for target "${target}".`));
     return;
   }
 
   await saveAnalysis(recorder.filePath, newHistory);
-  console.log(pass(`Pruned ${history.length - newHistory.length} records from analysis history.`));
+  logger?.info(pass(`Pruned ${history.length - newHistory.length} records from analysis history.`));
 }
 
 /**
@@ -208,14 +208,14 @@ async function pruneAnalysisCommand(flags, positionals, cwd) {
  * @param {Record<string, string | boolean>} flags
  * @param {string[]} positionals
  * @param {string} cwd
+ * @param {import("../cli/logger.js").Logger} [logger]
  */
-async function exportAnalysisCommand(flags, positionals, cwd) {
+async function exportAnalysisCommand(flags, positionals, cwd, logger) {
   const destination = positionals[0];
   if (!destination) {
-    console.log(fail("Error: Missing destination for analysis export."));
-    console.log("Usage: chekr analysis export <file-path>");
-    process.exitCode = 1;
-    return;
+    logger?.error(fail("Error: Missing destination for analysis export."));
+    logger?.error("Usage: chekr analysis export <file-path>");
+    return { passed: false };
   }
 
   const analysisFile = /** @type {string | undefined} */ (flags["analysis-file"]);
@@ -224,9 +224,9 @@ async function exportAnalysisCommand(flags, positionals, cwd) {
 
   try {
     await writeFile(destination, JSON.stringify(history, null, 2), "utf8");
-    console.log(pass(`Exported ${history.length} records to ${destination}`));
+    logger?.info(pass(`Exported ${history.length} records to ${destination}`));
   } catch (err) {
-    console.log(fail(`Failed to export analysis: ${err.message}`));
-    process.exitCode = 1;
+    logger?.error(fail(`Failed to export analysis: ${err.message}`));
+    return { passed: false };
   }
 }
