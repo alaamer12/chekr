@@ -29,7 +29,12 @@ export async function validateCommand(flags, positionals, cwd, context = {}) {
 
   let fail = 0;
 
-  fail += await validateDir(toAbsolute(checksDir, cwd), "check_", deriveCheckExport, context.logger);
+  fail += await validateDir(
+    toAbsolute(checksDir, cwd),
+    "check_",
+    deriveCheckExport,
+    context.logger,
+  );
 
   fail += await validateDir(toAbsolute(fixesDir, cwd), "fix_", deriveFixExport, context.logger);
 

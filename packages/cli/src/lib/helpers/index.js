@@ -19,7 +19,7 @@ export { parseArgsString } from "./parse/parse-args-string.js";
 export { parseBooleanFlag } from "./parse/parse-boolean-flag.js";
 export { parseKeyValue } from "./parse/parse-key-value.js";
 export { parsePositiveInt } from "./parse/parse-positive-int.js";
-export { resolveStepSelector, resolveStepSelectors } from "./steps/resolve-selector.js";
 export { isInsideDir } from "./path/is-inside-dir.js";
 export { normalizePosixPath } from "./path/normalize-posix-path.js";
 export { toAbsolute } from "./path/to-absolute.js";
+export { resolveStepSelector, resolveStepSelectors } from "./steps/resolve-selector.js";

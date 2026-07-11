@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { pickDefined } from "../../src/lib/helpers/config/pick-defined.js";
 
 describe("pickDefined", () => {

@@ -19,4 +19,7 @@ export function createLogger(writer = {}, prefix = "") {
   };
 }
 
-export const logger = createLogger({ write: (value) => process.stdout.write(`${value}\n`), error: (value) => process.stderr.write(`${value}\n`) });
+export const logger = createLogger({
+  write: (value) => process.stdout.write(`${value}\n`),
+  error: (value) => process.stderr.write(`${value}\n`),
+});

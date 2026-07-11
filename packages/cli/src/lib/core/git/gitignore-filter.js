@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import ignore from "ignore";
+import { logger } from "../../../cli/logger.js";
 import { normalizePosixPath, toAbsolute } from "../../helpers/index.js";
 
 /**
@@ -19,6 +20,7 @@ export function createGitignoreFilter(filePath, cwd) {
   try {
     content = readFileSync(absolute, "utf8");
   } catch {
+    logger.warn(`Failed to load .gitignore file at: ${absolute}`);
     return () => false;
   }
 

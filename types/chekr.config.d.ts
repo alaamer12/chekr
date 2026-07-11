@@ -221,6 +221,13 @@ declare module "chekr" {
     verbose?: boolean;
     cache?: boolean;
     cacheDir?: PathLike;
+    analysis?: {
+      retention?: {
+        maxDays?: number;
+        maxRecords?: number;
+      };
+      keepAggregates?: boolean;
+    };
     steps?: StepConfig[];
   }
 
@@ -254,6 +261,8 @@ declare module "chekr" {
     stepConfigs?: Record<string, StepConstants>;
     cwd?: PathLike;
     loadFileConfig?: boolean;
+    pass?: boolean;
+    keepOn?: boolean;
   }
 
   /** After defaults + file + CLI merge. */

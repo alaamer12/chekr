@@ -1,5 +1,5 @@
 import path from "node:path";
-import { loadAnalysis, saveAnalysis } from "./storage.js";
+import { AnalysisManager } from "../../analysis-manager.js";
 
 /**
  * Recorder for chekr analysis metrics.
@@ -8,10 +8,13 @@ export class AnalysisRecorder {
   /**
    * @param {string} cwd
    * @param {string} [analysisFile]
+   * @param {object} [analysisConfig]
    */
-  constructor(cwd, analysisFile = ".chekr-analysis") {
+  constructor(cwd, analysisFile = ".chekr-analysis", analysisConfig = {}) {
     this.cwd = cwd;
     this.filePath = path.isAbsolute(analysisFile) ? analysisFile : path.join(cwd, analysisFile);
+    this.manager = new AnalysisManager(this.filePath);
+    this.analysisConfig = analysisConfig;
     /** @type {import('chekr').StepAnalysis[]} */
     this.currentRun = [];
   }
@@ -70,13 +73,15 @@ export class AnalysisRecorder {
   async flush() {
     if (this.currentRun.length === 0) return;
 
-    const history = await loadAnalysis(this.filePath);
-    const updatedHistory = [...history, ...this.currentRun];
-    
-    // Keep a reasonable history? Maybe last 1000 records.
-    const limitedHistory = updatedHistory.slice(-1000);
-    
-    await saveAnalysis(this.filePath, limitedHistory);
+    const data = await this.manager.load();
+    const updatedRuns = [...data.runs, ...this.currentRun];
+
+    await this.manager.save({ ...data, runs: updatedRuns });
+
+    if (this.analysisConfig.retention) {
+      await this.manager.applyRetentionPolicy(this.analysisConfig.retention);
+    }
+
     this.currentRun = [];
   }
 

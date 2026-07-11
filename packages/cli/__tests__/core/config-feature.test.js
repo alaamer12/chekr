@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { run } from "../../src/lib/core/engine.js";
 import { loadChecks } from "../../src/lib/core/loader.js";
 

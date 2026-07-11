@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { resolveStepConfig } from "../../src/lib/helpers/config/resolve-step-config.js";
 
 describe("resolveStepConfig — per-step constants", () => {

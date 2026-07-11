@@ -35,14 +35,23 @@ function parseSelectors(value, diagnostics = []) {
   const seen = new Set();
   const rawValue = value.trim();
   if (!rawValue) {
-    diagnostics.push({ code: "CHEKR002", message: "Missing ignore target; use `all` to ignore every step." });
+    diagnostics.push({
+      code: "CHEKR002",
+      message: "Missing ignore target; use `all` to ignore every step.",
+    });
     return selectors;
   }
   if (/[;|]/.test(rawValue)) {
-    diagnostics.push({ code: "CHEKR005", message: "Unsupported ignore target separator; use commas." });
+    diagnostics.push({
+      code: "CHEKR005",
+      message: "Unsupported ignore target separator; use commas.",
+    });
   }
   if (!rawValue.includes(",") && /\s/.test(rawValue)) {
-    diagnostics.push({ code: "CHEKR005", message: "Ambiguous ignore syntax; separate multiple targets with commas." });
+    diagnostics.push({
+      code: "CHEKR005",
+      message: "Ambiguous ignore syntax; separate multiple targets with commas.",
+    });
   }
   for (const token of value.split(/[\s,]+/).filter(Boolean)) {
     const normalized = token.trim();
@@ -127,7 +136,9 @@ export function parseIgnoreDirectives(source, { marker = "@chekr-ignore" } = {})
     if (typed && !legacy) {
       const directiveDiagnostics = [];
       const selectors = parseSelectors(typed[1] ?? "", directiveDiagnostics);
-      result.diagnostics.push(...directiveDiagnostics.map((diagnostic) => ({ ...diagnostic, line })));
+      result.diagnostics.push(
+        ...directiveDiagnostics.map((diagnostic) => ({ ...diagnostic, line })),
+      );
       if (comment.type === "CommentBlock") {
         result.diagnostics.push(legacyDiagnostic(line, comment.loc.start.column + 1, marker, raw));
       }
@@ -145,7 +156,10 @@ export function parseIgnoreDirectives(source, { marker = "@chekr-ignore" } = {})
     if (comment.type === "CommentBlock" && !typed && !legacy) {
       const linePattern = new RegExp(`^[-\\s]*${escapeRegex(marker)}(?:\\s+(.*?))?\\s*$`);
       for (const [offset, blockLine] of raw.split("\n").entries()) {
-        const blockTyped = blockLine.trim().replace(/^\*\s*/, "").match(linePattern);
+        const blockTyped = blockLine
+          .trim()
+          .replace(/^\*\s*/, "")
+          .match(linePattern);
         if (!blockTyped) continue;
         const directiveDiagnostics = [];
         const selectors = parseSelectors(blockTyped[1] ?? "", directiveDiagnostics);

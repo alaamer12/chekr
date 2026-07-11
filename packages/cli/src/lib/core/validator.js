@@ -27,7 +27,10 @@ function assertNonEmptyString(value, path) {
  * @param {string} path
  */
 function assertStringArray(value, path) {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => typeof item !== "string" || item.trim() === "")
+  ) {
     throw new ConfigError(`${path} must be an array of non-empty strings`, path);
   }
 }
@@ -48,7 +51,7 @@ export function validateMarketplaceMeta(meta) {
   assertNonEmptyString(record.name, "name");
   assertNonEmptyString(record.goal, "goal");
   assertNonEmptyString(record.description, "description");
-  
+
   if (typeof record.hasFixes !== "boolean") {
     throw new ConfigError("hasFixes must be a boolean", "hasFixes");
   }

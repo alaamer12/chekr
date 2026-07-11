@@ -71,14 +71,12 @@ export function createMeshOptimizer(context) {
       if (!enabled) return;
 
       if (!isActive) {
-        logger?.info(
-          "  \u26a1 Mesh: building cache (first run) \u2014 will optimize on next run"
-        );
+        logger?.info("  \u26a1 Mesh: building cache (first run) \u2014 will optimize on next run");
         return;
       }
 
       logger?.info(
-        `  \u26a1 Mesh ON: ${unmodified.size.toLocaleString()} clean files \u2192 skipping U\u00d7U pairs`
+        `  \u26a1 Mesh ON: ${unmodified.size.toLocaleString()} clean files \u2192 skipping U\u00d7U pairs`,
       );
     },
 

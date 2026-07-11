@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { filterDefined } from "../../src/lib/helpers/collection/filter-defined.js";
 
 describe("filterDefined", () => {

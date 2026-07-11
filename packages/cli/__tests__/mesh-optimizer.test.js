@@ -1,4 +1,5 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it, vi } from "vitest";
+import { logger } from "../src/cli/logger.js";
 import { createMeshOptimizer, isMeshResult } from "../src/lib/utils/mesh-optimizer.js";
 
 describe("createMeshOptimizer", () => {
@@ -44,34 +45,36 @@ describe("createMeshOptimizer", () => {
   });
 
   it("announce prints building-cache line on first run", () => {
-    const write = spyOn(process.stdout, "write").mockImplementation(() => true);
-    const log = spyOn(console, "log").mockImplementation(() => true);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const log = vi.spyOn(console, "log").mockImplementation(() => true);
     const mesh = createMeshOptimizer({
       optimize: true,
       unmodifiedFiles: new Set(),
       checkId: "check_dup",
+      logger,
     });
     mesh.announce();
     expect(
       write.mock.calls.some((call) => String(call[0]).includes("building cache")) ||
-      log.mock.calls.some((call) => String(call[0]).includes("building cache"))
+        log.mock.calls.some((call) => String(call[0]).includes("building cache")),
     ).toBe(true);
     write.mockRestore();
     log.mockRestore();
   });
 
   it("announce prints mesh ON when clean files exist", () => {
-    const write = spyOn(process.stdout, "write").mockImplementation(() => true);
-    const log = spyOn(console, "log").mockImplementation(() => true);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const log = vi.spyOn(console, "log").mockImplementation(() => true);
     const mesh = createMeshOptimizer({
       optimize: true,
       unmodifiedFiles: new Set(["a.ts"]),
       checkId: "check_dup",
+      logger,
     });
     mesh.announce();
     expect(
       write.mock.calls.some((call) => String(call[0]).includes("Mesh ON")) ||
-      log.mock.calls.some((call) => String(call[0]).includes("Mesh ON"))
+        log.mock.calls.some((call) => String(call[0]).includes("Mesh ON")),
     ).toBe(true);
     write.mockRestore();
     log.mockRestore();

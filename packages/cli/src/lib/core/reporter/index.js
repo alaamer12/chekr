@@ -1,13 +1,22 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { logger } from "../../../cli/logger.js";
 import { toAbsolute } from "../../helpers/index.js";
 import { dim } from "../../utils/index.js";
-import { logger } from "../../../cli/logger.js";
 import { reportCompact } from "./compact.js";
 import { reportDefault } from "./default.js";
 import { formatJson, reportJson } from "./json.js";
 import { row, separator } from "./terminal-layout.js";
-export { column, heading, renderStepLabel, row, separator, status, table } from "./terminal-layout.js";
+
+export {
+  column,
+  heading,
+  renderStepLabel,
+  row,
+  separator,
+  status,
+  table,
+} from "./terminal-layout.js";
 
 const REPORTERS = {
   default: reportDefault,
@@ -86,6 +95,8 @@ function writeReportFile(reportPath, result, config) {
   logger.info(dim(`\nReport written to: ${reportPath}`));
 }
 
+import { createStepPresentation, createSummaryPresentation } from "./presentation-model.js";
+
 /**
  * @param {object} result
  * @param {Record<string, unknown>} config
@@ -94,22 +105,31 @@ function writeReportFile(reportPath, result, config) {
 function formatTextReport(result, config) {
   const lines = [];
   const audit = config.bail === false;
+  const summary = createSummaryPresentation(result.steps, result.meta);
 
   lines.push("Chekr Violation Report");
-  lines.push(`Generated: ${result.meta?.timestamp ?? new Date().toISOString()}`);
+  lines.push(`Generated: ${summary.timestamp}`);
   lines.push(`Mode: ${audit ? "audit" : "normal"}`);
   lines.push("");
 
   for (const step of result.steps) {
-    const status = step.status === "pass" ? "PASS" : "FAIL";
-    lines.push(row([`Step ${step.step}: ${step.name}`, status], [40]));
-    for (const child of step.children ?? []) {
-      lines.push(`  ↳ ${child.id} ${child.status === "pass" ? "PASS" : "FAIL"}`);
+    const presentation = createStepPresentation(
+      step.step,
+      step.name,
+      step.violations,
+      step.cacheInfo,
+      step.children,
+    );
+    const status = presentation.status.toUpperCase();
+    lines.push(row([`Step ${presentation.step}: ${presentation.name}`, status], [40]));
+
+    for (const child of presentation.children) {
+      lines.push(`  ↳ ${child.id} ${child.status.toUpperCase()}`);
     }
 
-    if (step.status === "fail" && step.violations.length > 0) {
+    if (presentation.status === "fail" && presentation.violations.length > 0) {
       lines.push("");
-      for (const v of step.violations) {
+      for (const v of presentation.violations) {
         appendViolationLines(lines, v);
       }
     }
@@ -118,11 +138,8 @@ function formatTextReport(result, config) {
   if (audit) {
     lines.push("");
     lines.push(separator());
-    const failedCount = result.steps.filter((s) => s.status === "fail").length;
-    const passedCount = result.steps.filter((s) => s.status === "pass").length;
-    const totalViolations = result.violations?.length ?? 0;
     lines.push(
-      `${failedCount} steps failed  |  ${passedCount} steps passed  |  ${totalViolations} total violations`,
+      `${summary.failed} steps failed  |  ${summary.passed} steps passed  |  ${summary.violations} total violations`,
     );
     lines.push(separator());
   }

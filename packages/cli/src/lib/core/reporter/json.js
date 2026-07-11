@@ -5,7 +5,9 @@ export function reportJson(result, output = consoleOutput()) {
   output.write(formatJson(result));
 }
 
-function consoleOutput() { return { write: (value) => process.stdout.write(`${value}\n`) }; }
+function consoleOutput() {
+  return { write: (value) => process.stdout.write(`${value}\n`) };
+}
 
 /**
  * @param {any} result

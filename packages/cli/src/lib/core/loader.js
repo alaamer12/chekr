@@ -66,7 +66,7 @@ function extractRuleConfig(configExport) {
  * Discover and load check_*.js modules from checksDir.
  * @param {string} checksDir
  * @param {string} cwd
- * @param {{ warn?: (...values: unknown[]) => void }} [logger]
+ * @param {import('../../cli/logger.js').Logger} [logger]
  * @returns {Promise<LoadedCheck[]>}
  */
 export async function loadChecks(checksDir, cwd, logger = defaultLogger) {

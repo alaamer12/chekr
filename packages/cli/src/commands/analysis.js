@@ -1,15 +1,15 @@
 import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { AnalysisManager } from "../lib/analysis-manager.js";
 import { AnalysisRecorder } from "../lib/core/analysis/recorder.js";
-import { saveAnalysis } from "../lib/core/analysis/storage.js";
 import {
   bold,
   dim,
-  info,
-  pass as passColor,
-  fail as failColor,
-  warn,
   fail,
+  fail as failColor,
   pass,
+  pass as passColor,
+  warn,
 } from "../lib/utils/index.js";
 
 /**
@@ -24,11 +24,13 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
   const subcommand = positionals[0];
 
   if (subcommand === "prune") {
-    return pruneAnalysisCommand(flags, positionals.slice(1), cwd, logger);
+    const result = await pruneAnalysisCommand(flags, positionals.slice(1), cwd, logger);
+    return typeof result === "object" ? result : { passed: true };
   }
 
   if (subcommand === "export") {
-    return exportAnalysisCommand(flags, positionals.slice(1), cwd, logger);
+    const result = await exportAnalysisCommand(flags, positionals.slice(1), cwd, logger);
+    return typeof result === "object" ? result : { passed: true };
   }
 
   const analysisFile = /** @type {string | undefined} */ (flags["analysis-file"]);
@@ -37,7 +39,7 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
 
   if (history.length === 0) {
     logger?.info(dim("No analysis history found."));
-    return;
+    return { passed: true };
   }
 
   const selector = subcommand === "all" ? undefined : subcommand;
@@ -45,7 +47,7 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
 
   if (isLastRun) {
     await showLastRunAnalysis(history, selector, logger);
-    return;
+    return { passed: true };
   }
 
   const filteredHistory = selector
@@ -54,7 +56,7 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
 
   if (filteredHistory.length === 0) {
     logger?.info(warn(`No analysis history found for selector "${selector}".`));
-    return;
+    return { passed: true };
   }
 
   const limit = typeof flags.limit === "string" ? parseInt(flags.limit, 10) : 20;
@@ -75,7 +77,8 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
 
   for (const record of lastRecords) {
     const timestamp = new Date(record.timestamp).toLocaleString();
-    const name = record.name.length > 24 ? record.name.slice(0, 21) + "..." : record.name.padEnd(24);
+    const name =
+      record.name.length > 24 ? `${record.name.slice(0, 21)}...` : record.name.padEnd(24);
     const status = record.status === "pass" ? passColor("PASS") : failColor("FAIL");
     const duration = `${record.duration}ms`.padStart(8);
     const total = String(record.filesChecked).padStart(5);
@@ -101,6 +104,8 @@ export async function analysisCommand(flags, positionals, cwd, context = {}) {
   );
   logger?.info(`  Avg duration:    ${avgDuration.toFixed(1)}ms`);
   logger?.info("");
+
+  return { passed: true };
 }
 
 /**
@@ -121,11 +126,15 @@ async function showLastRunAnalysis(history, selector, logger) {
     : lastRunRecords;
 
   if (filteredRecords.length === 0) {
-    logger?.info(warn(`No records found for the last run${selector ? ` matching "${selector}"` : ""}.`));
+    logger?.info(
+      warn(`No records found for the last run${selector ? ` matching "${selector}"` : ""}.`),
+    );
     return;
   }
 
-  logger?.info(bold(`\nFull Analysis for Last Run (${new Date(latestTimestamp).toLocaleString()})\n`));
+  logger?.info(
+    bold(`\nFull Analysis for Last Run (${new Date(latestTimestamp).toLocaleString()})\n`),
+  );
 
   for (const record of filteredRecords) {
     printRecordDetails(record, 0, logger);
@@ -139,9 +148,11 @@ async function showLastRunAnalysis(history, selector, logger) {
 function printRecordDetails(record, depth = 0, logger) {
   const indent = "  ".repeat(depth);
   const status = record.status === "pass" ? passColor("PASS") : failColor("FAIL");
-  
+
   logger?.info(`${indent}${bold(record.name)} [${record.stepId}] — ${status}`);
-  logger?.info(`${indent}  Metrics: ${record.filesChecked} files, ${record.passCount} pass, ${record.failCount} fail, ${record.ignoreCount} ignored, ${record.totalViolations} violations`);
+  logger?.info(
+    `${indent}  Metrics: ${record.filesChecked} files, ${record.passCount} pass, ${record.failCount} fail, ${record.ignoreCount} ignored, ${record.totalViolations} violations`,
+  );
   if (record.duration > 0) {
     logger?.info(`${indent}  Duration: ${record.duration}ms`);
   }
@@ -174,33 +185,26 @@ async function pruneAnalysisCommand(flags, positionals, cwd, logger) {
   const target = positionals[0];
   if (!target) {
     logger?.error(fail("Error: Missing target for analysis prune."));
-    logger?.error("Usage: chekr analysis prune <step-id | \"all\">");
+    logger?.error('Usage: chekr analysis prune <step-id | "all">');
     return { passed: false };
   }
 
   const analysisFile = /** @type {string | undefined} */ (flags["analysis-file"]);
-  const recorder = new AnalysisRecorder(cwd, analysisFile);
-  const history = await recorder.getHistory();
+  const analysisPath = path.isAbsolute(analysisFile || ".chekr-analysis")
+    ? analysisFile || ".chekr-analysis"
+    : path.join(cwd, analysisFile || ".chekr-analysis");
 
-  if (history.length === 0) {
-    logger?.info(warn("No analysis history to prune."));
-    return;
-  }
+  const manager = new AnalysisManager(analysisPath);
+  const prunedCount = await manager.prune({
+    stepId: target === "all" ? undefined : target,
+    all: target === "all",
+  });
 
-  let newHistory;
-  if (target === "all") {
-    newHistory = [];
-  } else {
-    newHistory = history.filter((r) => r.stepId !== target && r.name !== target);
-  }
-
-  if (newHistory.length === history.length) {
+  if (prunedCount === 0) {
     logger?.info(warn(`No records found for target "${target}".`));
-    return;
+  } else {
+    logger?.info(pass(`Pruned ${prunedCount} records from analysis history.`));
   }
-
-  await saveAnalysis(recorder.filePath, newHistory);
-  logger?.info(pass(`Pruned ${history.length - newHistory.length} records from analysis history.`));
 }
 
 /**

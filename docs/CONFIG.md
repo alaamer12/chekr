@@ -71,6 +71,7 @@ export default {
 | `subCheckers` | `[]` | Nested check family definitions |
 | `parallel_family` | `false` | Run sub-checkers in parallel |
 | `marketplace` | `null` | Marketplace settings (`{ repository, branch }`) |
+| `analysis` | `{}` | Data retention and aggregate settings |
 | `ignoreMarker` | `@chekr-ignore` | Source ignore marker; typed inline selectors are preferred and block markers are [DEPRECATED] |
 | `reporter` | `default` | `default`, `json`, or `compact` |
 | `reportFile` | `null` | Optional report output path |

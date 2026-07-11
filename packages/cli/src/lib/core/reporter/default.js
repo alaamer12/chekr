@@ -11,39 +11,45 @@ const DISPLAY_SKIP = new Set(["_files"]);
  * @param {{ fullyCached?: boolean, skipped?: number, checked?: number, optimize?: boolean, meshSkippedPairs?: number }} [cacheInfo]
  * @param {Array<{ id: string, status: string, violations: unknown[] }>} [children]
  */
-export function printStepResult(step, name, violations, cacheInfo = {}, children = [], output = consoleOutput()) {
+export function printStepResult(
+  step,
+  name,
+  violations,
+  cacheInfo = {},
+  children = [],
+  output = consoleOutput(),
+) {
   const presentation = createStepPresentation(step, name, violations, cacheInfo, children);
 
   let cacheSuffix = "";
   if (!cacheInfo.fullyCached && (cacheInfo.skipped ?? 0) > 0) {
-    if (cacheInfo.optimize) {
-      const pairInfo =
-        (cacheInfo.meshSkippedPairs ?? 0) > 0
-          ? ` · ${cacheInfo.meshSkippedPairs.toLocaleString()} pairs skipped`
-          : "";
-      cacheSuffix = dim(` (mesh: ${cacheInfo.skipped} clean files${pairInfo})`);
-    } else {
-      cacheSuffix = dim(` (cache skipped ${cacheInfo.skipped} clean files)`);
-    }
+    const infoText = cacheInfo.optimize
+      ? `mesh: ${cacheInfo.skipped} clean files${(cacheInfo.meshSkippedPairs ?? 0) > 0 ? ` · ${cacheInfo.meshSkippedPairs.toLocaleString()} pairs skipped` : ""}`
+      : `cache skipped ${cacheInfo.skipped} clean files`;
+    cacheSuffix = dim(` (${infoText})`);
   }
 
-  let status;
-  if (violations.length > 0) {
-    status = fail(`❌ FAIL  (${violations.length} violations)`) + cacheSuffix;
+  let statusText;
+  if (presentation.status === "fail") {
+    statusText = fail(`❌ FAIL  (${presentation.violations.length} violations)`) + cacheSuffix;
   } else if (cacheInfo.fullyCached) {
-    status = pass(`⚡ CACHED (${cacheInfo.skipped ?? 0} files, same commit)`);
+    statusText = pass(`⚡ CACHED (${cacheInfo.skipped ?? 0} files, same commit)`);
   } else if (cacheInfo.filesInScope === 0) {
-    status = pass(`✅ PASS`) + dim(` (0 files in scope)`);
+    statusText = pass(`✅ PASS`) + dim(` (0 files in scope)`);
   } else if (cacheInfo.checked === 0 && (cacheInfo.skipped ?? 0) > 0) {
-    status = pass(`✅ PASS (cache: ${cacheInfo.skipped} skipped)`);
+    statusText = pass(`✅ PASS (cache: ${cacheInfo.skipped} skipped)`);
   } else {
-    status = pass("✅ PASS") + cacheSuffix;
+    statusText = pass("✅ PASS") + cacheSuffix;
   }
 
-  output.write(`${renderStepLabel(presentation.step, presentation.name)} ${status}`);
+  output.write(`${renderStepLabel(presentation.step, presentation.name)} ${statusText}`);
+
   for (const child of presentation.children) {
     const childStatus = child.status === "fail" ? fail("❌ FAIL") : pass("✅ PASS");
-    output.write(`   ↳ ${child.id} ${childStatus}${child.violations.length ? ` (${child.violations.length} violations)` : ""}`);
+    const violationCount = child.violations?.length
+      ? ` (${child.violations.length} violations)`
+      : "";
+    output.write(`   ↳ ${column(child.id, 44)} ${childStatus}${violationCount}`);
   }
 }
 
@@ -153,4 +159,6 @@ export function reportDefault(result, output = consoleOutput()) {
   }
 }
 
-function consoleOutput() { return { write: (value) => process.stdout.write(`${value}\n`) }; }
+function consoleOutput() {
+  return { write: (value) => process.stdout.write(`${value}\n`) };
+}

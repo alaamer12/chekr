@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { normalizeViolation, normalizeViolations } from "../src/lib/core/violation.js";
 
 describe("normalizeViolation", () => {

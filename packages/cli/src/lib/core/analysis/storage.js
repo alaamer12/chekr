@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { readFile, writeFile, rename, unlink } from "node:fs/promises";
-import path from "node:path";
+import { readFile, rename, writeFile } from "node:fs/promises";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
@@ -15,14 +14,14 @@ const KEY = crypto.scryptSync("chekr-analysis-secret-key", "chekr-salt", 32);
 export async function saveAnalysis(filePath, data) {
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv(ALGORITHM, KEY, iv);
-  
+
   const json = JSON.stringify(data);
   const encrypted = Buffer.concat([cipher.update(json, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
 
   // Format: [iv (12 bytes)][tag (16 bytes)][encrypted data]
   const buffer = Buffer.concat([iv, tag, encrypted]);
-  
+
   const tmpPath = `${filePath}.tmp`;
   await writeFile(tmpPath, buffer);
   await rename(tmpPath, filePath);
@@ -36,7 +35,7 @@ export async function saveAnalysis(filePath, data) {
 export async function loadAnalysis(filePath) {
   try {
     const buffer = await readFile(filePath);
-    
+
     if (buffer.length < IV_LENGTH + TAG_LENGTH) {
       throw new Error("Invalid analysis file: too short");
     }

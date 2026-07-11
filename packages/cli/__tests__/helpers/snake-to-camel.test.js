@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { snakeToCamel } from "../../src/lib/helpers/naming/snake-to-camel.js";
 
 describe("snakeToCamel", () => {

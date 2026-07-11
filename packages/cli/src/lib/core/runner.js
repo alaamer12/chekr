@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { AnalysisRecorder } from "./analysis/recorder.js";
 import { chunk, resolveStepConfig, resolveSubCheckerConfig, toAbsolute } from "../helpers/index.js";
 import { dim, fail, parseIgnoreDirectives, warn } from "../utils/index.js";
 import { isMeshResult } from "../utils/mesh-optimizer.js";
+import { AnalysisRecorder } from "./analysis/recorder.js";
 import {
   contentHash,
   findCacheMetaByCommit,
@@ -584,7 +584,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
       checked: toCheck.length,
       skipped: skipped.length,
       filesInScope: files.length,
-      ignored: new Set(suppressedFindings.map(s => s.file)).size,
+      ignored: new Set(suppressedFindings.map((s) => s.file)).size,
       fullyCached,
       optimize,
       meshSkippedPairs,
@@ -640,7 +640,10 @@ async function executeFamily(prepared, globalConfig, gitContext, checks) {
       const childPrepared = await prepareStep(params);
       const childResult = await executeStep(childPrepared, globalConfig, gitContext);
       childResults.push(childResult);
-      if (childResult.status === "fail" && (childPrepared.resolvedConfig.bail ?? globalConfig.bail) !== false) {
+      if (
+        childResult.status === "fail" &&
+        (childPrepared.resolvedConfig.bail ?? globalConfig.bail) !== false
+      ) {
         break;
       }
     }
@@ -652,16 +655,19 @@ async function executeFamily(prepared, globalConfig, gitContext, checks) {
     depth: 1,
     children: [],
   }));
-  const violations = [...parent.violations, ...normalizedChildren.flatMap((result) => result.violations)];
-  
+  const violations = [
+    ...parent.violations,
+    ...normalizedChildren.flatMap((result) => result.violations),
+  ];
+
   // Aggregate cacheInfo
   const allResults = [parent, ...normalizedChildren];
   const aggregatedCacheInfo = {
     checked: allResults.reduce((sum, r) => sum + r.cacheInfo.checked, 0),
     skipped: allResults.reduce((sum, r) => sum + r.cacheInfo.skipped, 0),
-    filesInScope: new Set(allResults.flatMap(r => r.cacheInfo.filesInScope)).size,
-    ignored: new Set(allResults.flatMap(r => r.suppressedFindings.map(s => s.file))).size,
-    fullyCached: allResults.every(r => r.cacheInfo.fullyCached),
+    filesInScope: new Set(allResults.flatMap((r) => r.cacheInfo.filesInScope)).size,
+    ignored: new Set(allResults.flatMap((r) => r.suppressedFindings.map((s) => s.file))).size,
+    fullyCached: allResults.every((r) => r.cacheInfo.fullyCached),
     optimize: parent.cacheInfo.optimize,
     meshSkippedPairs: allResults.reduce((sum, r) => sum + (r.cacheInfo.meshSkippedPairs || 0), 0),
   };
@@ -700,7 +706,9 @@ export async function runSteps({ checks, globalConfig }) {
     const gitOk = await isGitAvailable(cwd);
     if (!gitOk) {
       if (verbose) {
-        globalConfig.logger?.warn(warn("git not found or not a repository — running full scan without cache."));
+        globalConfig.logger?.warn(
+          warn("git not found or not a repository — running full scan without cache."),
+        );
       }
       _cacheEnabled = false;
     } else {
@@ -748,23 +756,23 @@ export async function runSteps({ checks, globalConfig }) {
             );
             const keepOn = globalConfig.keepOn === true || process.argv.includes("--keep-on");
             if (!keepOn && diffSet.size > largeDiffThreshold) {
-              process.stderr.write(
-                warn(
-                  `\n⚠️  Large diff detected: ${diffSet.size} files changed since cached commit ${shortHead(branchMeta.head)}.\n` +
-                    `   Cache will be invalidated in 5 seconds. Run with --keep-on to skip this warning.\n`,
-                ),
-              );
+              const msg =
+                `\n⚠️  Large diff detected: ${diffSet.size} files changed since cached commit ${shortHead(branchMeta.head)}.\n` +
+                "   Cache will be invalidated in 5 seconds. Run with --keep-on to skip this warning.\n";
+              globalConfig.logger?.warn(warn(msg));
+
               for (let i = 5; i > 0; i--) {
-                process.stderr.write(warn(`   Invalidating in ${i}...\r`));
+                globalConfig.logger?.warn(warn(`   Invalidating in ${i}...`));
                 await new Promise((r) => setTimeout(r, 1000));
               }
-              process.stderr.write("\n");
               branchMeta = null;
               gitContext.forceFullScan = true;
             }
           } else {
             if (verbose) {
-              globalConfig.logger?.warn(warn("Failed to diff against cached commit. Falling back to full scan."));
+              globalConfig.logger?.warn(
+                warn("Failed to diff against cached commit. Falling back to full scan."),
+              );
             }
             branchMeta = null;
             gitContext.forceFullScan = true;
@@ -794,7 +802,8 @@ export async function runSteps({ checks, globalConfig }) {
   const results = [];
   let stepNumber = 1;
   const analysisFile = /** @type {string | undefined} */ (globalConfig.analysisFile);
-  const recorder = new AnalysisRecorder(cwd, analysisFile);
+  const analysisConfig = /** @type {object | undefined} */ (globalConfig.analysis);
+  const recorder = new AnalysisRecorder(cwd, analysisFile, analysisConfig);
 
   try {
     const preparationPromises = checks.map((check, i) =>
@@ -817,8 +826,14 @@ export async function runSteps({ checks, globalConfig }) {
       const result = await executeFamily(prepared, globalConfig, gitContext, checks);
       const duration = Date.now() - startTime;
 
-      printStepResult(result.step, result.name, result.violations, result.cacheInfo, result.children);
-      
+      printStepResult(
+        result.step,
+        result.name,
+        result.violations,
+        result.cacheInfo,
+        result.children,
+      );
+
       const failedFiles = new Set();
       for (const v of result.violations) {
         if (v.file) failedFiles.add(v.file);
@@ -834,7 +849,7 @@ export async function runSteps({ checks, globalConfig }) {
         totalViolations: result.violations.length,
         ignoreCount: result.cacheInfo.ignored || 0,
         config: result.config,
-        children: result.children?.map(child => ({
+        children: result.children?.map((child) => ({
           stepId: child.id,
           stepNumber: child.step,
           name: child.name,
@@ -842,8 +857,9 @@ export async function runSteps({ checks, globalConfig }) {
           timestamp: new Date().toISOString(),
           duration: 0, // Duration per child is not tracked separately currently in executeFamily
           filesChecked: child.cacheInfo.filesInScope,
-          passCount: child.cacheInfo.filesInScope - child.violations.length - (child.cacheInfo.ignored || 0),
-          failCount: new Set(child.violations.map(v => v.file)).size,
+          passCount:
+            child.cacheInfo.filesInScope - child.violations.length - (child.cacheInfo.ignored || 0),
+          failCount: new Set(child.violations.map((v) => v.file)).size,
           ignoreCount: child.cacheInfo.ignored || 0,
           totalViolations: child.violations.length,
           config: child.config,

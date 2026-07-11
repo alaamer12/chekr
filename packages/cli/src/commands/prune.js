@@ -1,10 +1,10 @@
-import { rm, readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
 import { ENGINE_DEFAULTS, loadConfig, resolveConfig } from "../lib/core/engine.js";
 import { loadChecks, resolveStepOrder } from "../lib/core/loader.js";
 import { resolveStepSelector, toAbsolute } from "../lib/helpers/index.js";
-import { pass, warn, fail } from "../lib/utils/index.js";
+import { fail, pass, warn } from "../lib/utils/index.js";
 
 /**
  * @param {Record<string, string | boolean>} flags
@@ -17,7 +17,7 @@ export async function pruneCommand(flags, positionals, cwd, context = {}) {
   const target = positionals[0];
   if (!target) {
     logger?.error(fail("Error: Missing target for prune command."));
-    logger?.error("Usage: chekr prune <step-number | check-id | \"all\">");
+    logger?.error('Usage: chekr prune <step-number | check-id | "all">');
     return { passed: false };
   }
 
@@ -41,11 +41,11 @@ export async function pruneCommand(flags, positionals, cwd, context = {}) {
     try {
       await rm(absoluteCacheDir, { recursive: true, force: true });
       logger?.info(pass(`Cache directory cleared: ${cacheDir}`));
+      return { passed: true };
     } catch (err) {
       logger?.error(fail(`Failed to clear cache directory: ${err.message}`));
       return { passed: false };
     }
-    return;
   }
 
   // Resolve the target (id | name | number) to a canonical check id.
@@ -87,15 +87,19 @@ export async function pruneCommand(flags, positionals, cwd, context = {}) {
   } catch (err) {
     if (err.code === "ENOENT") {
       logger?.info(warn("Cache directory does not exist, nothing to prune."));
-      return;
+      return { passed: true };
     }
     logger?.error(fail(`Failed to read cache directory: ${err.message}`));
     return { passed: false };
   }
 
   if (deletedCount > 0) {
-    logger?.info(pass(`Pruned cache for check "${targetCheckId}" across ${deletedCount} cache folders.`));
+    logger?.info(
+      pass(`Pruned cache for check "${targetCheckId}" across ${deletedCount} cache folders.`),
+    );
   } else {
     logger?.info(warn(`No cache files found for check "${targetCheckId}".`));
   }
+
+  return { passed: true };
 }

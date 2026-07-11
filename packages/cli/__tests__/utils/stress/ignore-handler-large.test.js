@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { buildIgnoredLines } from "../../../src/lib/utils/ignore-handler.js";
 
 const LINE_COUNT = 50_000;

@@ -41,7 +41,7 @@
     "lint:fix": "biome check --write .",
     "test": "bun run test:all",
     "test:cli": "vitest run --config packages/cli/vitest.config.js",
-    "test:types": "cd types && bun test",
+    "test:types": "vitest run --config types/vitest.config.js",
     "test:all": "bun run test:cli && bun run test:types",
     "typecheck": "tsc -p types/tsconfig.json",
     "typecheck:types": "tsc -p types/tsconfig.json",

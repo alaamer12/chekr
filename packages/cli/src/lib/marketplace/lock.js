@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const LOCK_FILE_NAME = "marketplace.lock.json";
@@ -20,7 +20,7 @@ export async function readLockFile(cwd) {
   try {
     const content = await readFile(filePath, "utf8");
     return JSON.parse(content);
-  } catch (err) {
+  } catch (_err) {
     return {
       version: 1,
       installed: [],

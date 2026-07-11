@@ -3,9 +3,9 @@ import path from "node:path";
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
 import { run } from "../lib/core/engine.js";
 import { toAbsolute } from "../lib/helpers/index.js";
-import { acquireWorkspaceLock } from "./workspace-lock.js";
 import { resolveCacheDir } from "./resolve-cache-dir.js";
 import { runPreActions } from "./run-actions.js";
+import { acquireWorkspaceLock } from "./workspace-lock.js";
 
 /**
  * @param {Record<string, string | boolean>} flags
@@ -30,7 +30,7 @@ export async function runCommand(flags, positionals, cwd, context = {}) {
     const result = await run({ ...patch, cwd, logger: context.logger });
 
     const reportFile = patch.reportFile;
-    const hasJsonReport = typeof reportFile === "string" && reportFile.endsWith(".json");
+    const _hasJsonReport = typeof reportFile === "string" && reportFile.endsWith(".json");
 
     return result;
   } finally {

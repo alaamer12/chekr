@@ -1,9 +1,14 @@
-import { writeFile, mkdir, rename, unlink } from "node:fs/promises";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import readline from "node:readline";
 import { loadConfig } from "../lib/core/config/load-config.js";
 import { resolveConfig } from "../lib/core/config/resolve-config.js";
-import { readLockFile, writeLockFile, findLockEntry, upsertLockEntry } from "../lib/marketplace/lock.js";
-import readline from "node:readline";
+import {
+  findLockEntry,
+  readLockFile,
+  upsertLockEntry,
+  writeLockFile,
+} from "../lib/marketplace/lock.js";
 
 /**
  * @param {Record<string, string | boolean>} flags
@@ -38,7 +43,7 @@ export async function installCommand(flags, positionals, cwd, context = {}) {
   if (!registryRes.ok) {
     throw new Error(`Failed to fetch marketplace registry from ${registryUrl}`);
   }
-  
+
   /** @type {import('../../../../types/marketplace.js').MarketplaceRegistry} */
   const registry = await registryRes.json();
   const entry = registry.find((e) => e.id === checkId);
@@ -54,12 +59,14 @@ export async function installCommand(flags, positionals, cwd, context = {}) {
   if (installed && !flags.force) {
     if (installed.version === entry.version) {
       logger?.info(`${checkId} v${entry.version} is already installed. Use --force to reinstall.`);
-      return;
+      return { passed: true };
     } else {
-      const proceed = await askQuestion(`Upgrade available: v${installed.version} -> v${entry.version}. Proceed? [y/N] `);
+      const proceed = await askQuestion(
+        `Upgrade available: v${installed.version} -> v${entry.version}. Proceed? [y/N] `,
+      );
       if (proceed.toLowerCase() !== "y") {
         logger?.info("Installation cancelled.");
-        return;
+        return { passed: true };
       }
     }
   }
@@ -74,7 +81,7 @@ export async function installCommand(flags, positionals, cwd, context = {}) {
     for (const fileMap of entry.files) {
       const fileUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/rules/${entry.id}/${fileMap.dest}`;
       logger?.info(`  Downloading ${fileMap.dest}...`);
-      
+
       const fileRes = await fetch(fileUrl, fetchOptions);
       if (!fileRes.ok) {
         throw new Error(`Failed to download ${fileMap.dest} from ${fileUrl}`);
@@ -106,11 +113,14 @@ export async function installCommand(flags, positionals, cwd, context = {}) {
     await writeLockFile(cwd, lockFile);
 
     logger?.info(`\nSuccessfully installed ${entry.id} v${entry.version}`);
+    return { passed: true };
   } catch (err) {
     logger?.error(`\nInstallation failed: ${err.message}`);
     logger?.info("Cleaning up temporary files...");
     for (const { temp } of tempFiles) {
-      try { await unlink(temp); } catch {}
+      try {
+        await unlink(temp);
+      } catch {}
     }
     throw err;
   }
@@ -130,6 +140,6 @@ function askQuestion(query) {
     rl.question(query, (ans) => {
       rl.close();
       resolve(ans);
-    })
+    }),
   );
 }

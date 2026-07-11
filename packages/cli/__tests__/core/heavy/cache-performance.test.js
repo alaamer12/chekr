@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { contentHash, partitionFilesByCache } from "../../../src/lib/core/git/diff-cache.js";
 
 const FILE_COUNT = 1500;

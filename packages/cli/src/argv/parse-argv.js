@@ -10,7 +10,9 @@ export function parseArgv(rawArgv) {
   let command = "run";
   let commandExplicit = false;
 
-  const commandNames = new Set(commandRegistry.flatMap((entry) => [entry.name, ...(entry.aliases ?? [])]));
+  const commandNames = new Set(
+    commandRegistry.flatMap((entry) => [entry.name, ...(entry.aliases ?? [])]),
+  );
   if (args.length > 0 && commandNames.has(args[0])) {
     command = /** @type {string} */ (args.shift());
     commandExplicit = true;
@@ -42,7 +44,11 @@ export function parseArgv(rawArgv) {
         throw new Error(`Unknown option: --${optionName}`);
       }
 
-      if (body === "help" || body === "version" || getOptionDefinition(optionName)?.type === "boolean") {
+      if (
+        body === "help" ||
+        body === "version" ||
+        getOptionDefinition(optionName)?.type === "boolean"
+      ) {
         flags[body] = true;
         continue;
       }

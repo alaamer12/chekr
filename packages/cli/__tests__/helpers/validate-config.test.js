@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { ConfigError, validateConfig } from "../../src/lib/helpers/config/validate-config.js";
 
 describe("validateConfig", () => {
@@ -70,7 +70,9 @@ describe("validateConfig", () => {
   it("validates nested checkers and family settings", () => {
     expect(
       validateConfig({
-        steps: [{ id: "check_parent", parallel_family: true, subCheckers: [{ id: "check_child" }] }],
+        steps: [
+          { id: "check_parent", parallel_family: true, subCheckers: [{ id: "check_child" }] },
+        ],
       }),
     ).toBeTruthy();
   });
@@ -78,7 +80,9 @@ describe("validateConfig", () => {
   it("rejects duplicate sibling nested checkers with a path", () => {
     try {
       validateConfig({
-        steps: [{ id: "check_parent", subCheckers: [{ id: "check_child" }, { id: "check_child" }] }],
+        steps: [
+          { id: "check_parent", subCheckers: [{ id: "check_child" }, { id: "check_child" }] },
+        ],
       });
       expect.fail("expected ConfigError");
     } catch (error) {

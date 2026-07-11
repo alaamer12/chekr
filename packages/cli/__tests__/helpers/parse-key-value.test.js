@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { parseKeyValue } from "../../src/lib/helpers/parse/parse-key-value.js";
 
 describe("parseKeyValue", () => {

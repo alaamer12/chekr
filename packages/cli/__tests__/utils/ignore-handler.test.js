@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import {
   buildIgnoredLines,
   isLineIgnored,
@@ -317,10 +317,16 @@ describe("typed ignore directives", () => {
   });
 
   test("deprecates each valid typed directive in a block comment", () => {
-    const result = parseIgnoreDirectives("/* @chekr-ignore first\n * @chekr-ignore 2\n */\nconst value = 1;");
+    const result = parseIgnoreDirectives(
+      "/* @chekr-ignore first\n * @chekr-ignore 2\n */\nconst value = 1;",
+    );
 
-    expect(result.directives.filter((directive) => directive.sourceType === "block")).toHaveLength(2);
-    expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "CHEKR001")).toHaveLength(2);
+    expect(result.directives.filter((directive) => directive.sourceType === "block")).toHaveLength(
+      2,
+    );
+    expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "CHEKR001")).toHaveLength(
+      2,
+    );
   });
 
   test("parses ID, number, all, and duplicate selectors", () => {

@@ -31,7 +31,7 @@ export async function listCommand(flags, positionals, cwd, context = {}) {
     entries = await readdir(absoluteDir);
   } catch {
     context.logger?.info("No checks directory found.");
-    return;
+    return { passed: true };
   }
 
   const checkFiles = entries
@@ -40,7 +40,7 @@ export async function listCommand(flags, positionals, cwd, context = {}) {
 
   if (checkFiles.length === 0) {
     context.logger?.info("No checks discovered.");
-    return;
+    return { passed: true };
   }
 
   const configSteps = Array.isArray(config.steps) ? config.steps : [];
@@ -48,7 +48,9 @@ export async function listCommand(flags, positionals, cwd, context = {}) {
 
   context.logger?.info(`Discovered checks (${checkFiles.length})\n`);
   context.logger?.info("  Step  ID                        File");
-  context.logger?.info("  ----  ------------------------  ----------------------------------------------");
+  context.logger?.info(
+    "  ----  ------------------------  ----------------------------------------------",
+  );
 
   let index = 1;
   for (const filename of checkFiles) {
@@ -59,4 +61,6 @@ export async function listCommand(flags, positionals, cwd, context = {}) {
     context.logger?.info(`  ${stepNum.padEnd(4)}  ${id.padEnd(26)}  ${relPath}`);
     index++;
   }
+
+  return { passed: true };
 }

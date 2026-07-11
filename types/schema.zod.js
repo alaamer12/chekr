@@ -74,11 +74,40 @@ export const chekrConfigSchema = z.object({
   verbose: z.boolean().optional(),
   cache: z.boolean().optional(),
   cacheDir: pathLike.optional(),
+  analysis: z.object({
+    retention: z.object({
+      maxDays: z.number().optional(),
+      maxRecords: z.number().optional(),
+    }).optional(),
+    keepAggregates: z.boolean().optional(),
+  }).optional(),
+  marketplace: z.object({
+    repository: z.string().optional(),
+    branch: z.string().optional(),
+    publish: z.record(z.object({
+      name: z.string(),
+      description: z.string(),
+      version: z.string(),
+    })).optional(),
+  }).optional(),
   steps: z.array(stepConfigSchema).optional(),
 });
 
 export const cliConfigPatchSchema = z.object({
+  configPath: pathLike.optional(),
   scanMode: z.enum(["full", "changed", "staged"]).optional(),
+  bail: z.boolean().optional(),
+  cache: z.boolean().optional(),
+  parallel: z.boolean().optional(),
+  concurrency: positiveInt.optional(),
+  reporter: z.enum(["default", "json", "compact"]).optional(),
+  reportFile: pathLike.nullable().optional(),
+  verbose: z.boolean().optional(),
+  ignoreMarker: ignoreMarker.optional(),
+  gitignore: pathLike.nullable().optional(),
+  checksDir: pathLike.optional(),
+  fixesDir: pathLike.optional(),
+  scanPath: pathLike.optional(),
   include: z.array(globPattern).optional(),
   exclude: z.array(globPattern).optional(),
   skip: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
@@ -87,7 +116,10 @@ export const cliConfigPatchSchema = z.object({
   disable: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
   enable: z.array(z.union([checkId, z.string().min(1), positiveInt])).optional(),
   stepConfigs: z.record(z.record(z.unknown())).optional(),
-  concurrency: positiveInt.optional(),
+  cwd: pathLike.optional(),
+  loadFileConfig: z.boolean().optional(),
+  pass: z.boolean().optional(),
+  keepOn: z.boolean().optional(),
 });
 
 /** @typedef {z.infer<typeof chekrConfigSchema>} ChekrConfigInput */

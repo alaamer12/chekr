@@ -2,23 +2,23 @@
  * Git diff / status edge cases (ported from toolkit check-violations-cache scenarios).
  * Mocks simple-git — no real repository required.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   buildStatusFingerprint,
   getChangedPathsSince,
   parseModifiedPathsFromStatus,
 } from "../../../src/lib/core/git/diff-cache.js";
 
-mock.module("simple-git", () => {
+vi.mock("simple-git", () => {
   const instance = {
-    checkIsRepo: mock(),
-    revparse: mock(),
-    raw: mock(),
-    diff: mock(),
+    checkIsRepo: vi.fn(),
+    revparse: vi.fn(),
+    raw: vi.fn(),
+    diff: vi.fn(),
   };
   globalThis.__chekrMockGit = instance;
   return {
-    default: mock(() => instance),
+    default: vi.fn(() => instance),
   };
 });
 
@@ -39,7 +39,7 @@ const CWD = "/mock/repo";
 
 describe("git-service edge cases (mocked simple-git)", () => {
   beforeEach(() => {
-    // mockGit functions are mocks created via mock()
+    // mockGit functions are mocks created via vi.fn()
     mockGit.checkIsRepo.mockResolvedValue(true);
     mockGit.revparse.mockImplementation((args) => {
       if (args.includes("--abbrev-ref")) return Promise.resolve("main");

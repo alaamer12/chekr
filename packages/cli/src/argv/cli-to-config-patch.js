@@ -71,12 +71,19 @@ export function cliToConfigPatch(flags, positionals) {
   const actions = {};
 
   const descriptors = [
-    { flag: "config", destination: "configPath" }, { flag: "reporter", destination: "reporter" }, { flag: "report", destination: "reportFile" },
-    { flag: "ignore-marker", destination: "ignoreMarker" }, { flag: "gitignore", destination: "gitignore" }, { flag: "checks-dir", destination: "checksDir" },
-    { flag: "fixes-dir", destination: "fixesDir" }, { flag: "keep-on", destination: "keepOn" }, { flag: "verbose", destination: "verbose" },
+    { flag: "config", destination: "configPath" },
+    { flag: "reporter", destination: "reporter" },
+    { flag: "report", destination: "reportFile" },
+    { flag: "ignore-marker", destination: "ignoreMarker" },
+    { flag: "gitignore", destination: "gitignore" },
+    { flag: "checks-dir", destination: "checksDir" },
+    { flag: "fixes-dir", destination: "fixesDir" },
+    { flag: "keep-on", destination: "keepOn" },
+    { flag: "verbose", destination: "verbose" },
   ];
   for (const descriptor of descriptors) {
-    if (flags[descriptor.flag] !== undefined) patch[descriptor.destination] = flags[descriptor.flag];
+    if (flags[descriptor.flag] !== undefined)
+      patch[descriptor.destination] = flags[descriptor.flag];
   }
 
   if (flags["no-bail"] === true || flags.pass === true) patch.bail = false;
@@ -86,8 +93,10 @@ export function cliToConfigPatch(flags, positionals) {
   if (flags["no-gitignore"] === true) patch.gitignore = null;
   if (flags.changed === true) patch.scanMode = "changed";
   if (flags.staged === true) patch.scanMode = "staged";
-  if (typeof flags.concurrency === "string") patch.concurrency = parsePositiveInt(flags.concurrency, ENGINE_DEFAULTS.concurrency);
-  if (typeof flags["large-diff-threshold"] === "string") patch.largeDiffThreshold = parsePositiveInt(flags["large-diff-threshold"], 20);
+  if (typeof flags.concurrency === "string")
+    patch.concurrency = parsePositiveInt(flags.concurrency, ENGINE_DEFAULTS.concurrency);
+  if (typeof flags["large-diff-threshold"] === "string")
+    patch.largeDiffThreshold = parsePositiveInt(flags["large-diff-threshold"], 20);
 
   for (const flag of ["skip", "only", "steps", "disable", "enable", "include", "exclude"]) {
     if (typeof flags[flag] === "string") {
@@ -96,7 +105,10 @@ export function cliToConfigPatch(flags, positionals) {
     }
   }
   if (typeof flags["ignore-path"] === "string") {
-    patch.exclude = [.../** @type {string[]} */ (patch.exclude ?? []), ...parseArgsString(flags["ignore-path"])]
+    patch.exclude = [
+      .../** @type {string[]} */ (patch.exclude ?? []),
+      ...parseArgsString(flags["ignore-path"]),
+    ];
   }
   if (positionals[0]) patch.scanPath = positionals[0];
 

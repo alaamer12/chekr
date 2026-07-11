@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildStatusFingerprint } from "../src/lib/core/git/diff-cache.js";
 import { runStep } from "../src/lib/core/runner.js";
 import { createMeshOptimizer } from "../src/lib/utils/mesh-optimizer.js";
@@ -9,13 +9,13 @@ import { createMeshOptimizer } from "../src/lib/utils/mesh-optimizer.js";
 const scanner = await import("../src/lib/core/scanner.js");
 const diffCache = await import("../src/lib/core/git/diff-cache.js");
 
-const scannerSpy = spyOn(scanner, "scanFiles");
-const loadSpy = spyOn(diffCache, "loadStepCache");
-const findCommitSpy = spyOn(diffCache, "findStepCacheByCommit");
-const findRecentSpy = spyOn(diffCache, "findMostRecentStepCache");
-const saveSpy = spyOn(diffCache, "saveStepCache");
+const scannerSpy = vi.spyOn(scanner, "scanFiles");
+const loadSpy = vi.spyOn(diffCache, "loadStepCache");
+const findCommitSpy = vi.spyOn(diffCache, "findStepCacheByCommit");
+const findRecentSpy = vi.spyOn(diffCache, "findMostRecentStepCache");
+const saveSpy = vi.spyOn(diffCache, "saveStepCache");
 
-let mockCachePayload = {
+let _mockCachePayload = {
   meta: { head: "deadbeef", branch: "main" },
   files: {
     "src/clean.js": "hash-clean",
@@ -93,26 +93,31 @@ afterAll(async () => {
 
 afterEach(() => {
   // Bun doesn't have clearAllMocks globally on vi, but we can clear individual mocks if needed
-  // or use jest.clearAllMocks() if it's available in the environment, 
+  // or use jest.clearAllMocks() if it's available in the environment,
   // but better to be explicit or rely on mock.module being fresh if possible.
 });
 
 beforeEach(() => {
   scannerSpy.mockResolvedValue(FILES);
   loadSpy.mockResolvedValue(
-    stepCachePayload({
-      "src/clean.js": "hash-clean",
-      "src/with-todo.js": "hash-todo",
-      [MODIFIED_FILE]: "hash-c",
-    }, [
-      { file: "src/clean.js", message: "dup", rule: "no-dup", _files: ["src/clean.js"] }
-    ]),
+    stepCachePayload(
+      {
+        "src/clean.js": "hash-clean",
+        "src/with-todo.js": "hash-todo",
+        [MODIFIED_FILE]: "hash-c",
+      },
+      [{ file: "src/clean.js", message: "dup", rule: "no-dup", _files: ["src/clean.js"] }],
+    ),
   );
 });
 
 describe("mesh optimization via runStep", () => {
   it("skips clean pairs with createMeshOptimizer when optimize is on", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logger = {
+      warn: vi.fn(),
+      info: vi.fn(),
+      error: vi.fn(),
+    };
 
     const check = meshCheck((_scanPath, files, _onProgress, context) => {
       const mesh = createMeshOptimizer(context);
@@ -126,7 +131,7 @@ describe("mesh optimization via runStep", () => {
 
     const result = await runStep({
       check,
-      globalConfig: baseGlobalConfig(),
+      globalConfig: baseGlobalConfig({ logger }),
       gitContext,
       modifiedPaths: new Set([MODIFIED_FILE]),
     });
@@ -134,36 +139,36 @@ describe("mesh optimization via runStep", () => {
     expect(result.cacheInfo.optimize).toBe(true);
     expect(result.cacheInfo.meshSkippedPairs).toBeGreaterThan(0);
     expect(
-      logSpy.mock.calls.some((call) =>
+      logger.warn.mock.calls.some((call) =>
         String(call[0]).includes("createMeshOptimizer() was not used"),
       ),
     ).toBe(false);
-
-    logSpy.mockRestore();
   });
 
   it("warns when optimize is on but createMeshOptimizer was not used", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logger = {
+      warn: vi.fn(),
+      info: vi.fn(),
+      error: vi.fn(),
+    };
 
     const check = meshCheck(() => [{ message: "plain violation" }]);
 
     await runStep({
       check,
-      globalConfig: baseGlobalConfig({ cache: false }),
+      globalConfig: baseGlobalConfig({ cache: false, logger }),
       gitContext: null,
     });
 
     expect(
-      logSpy.mock.calls.some((call) =>
+      logger.warn.mock.calls.some((call) =>
         String(call[0]).includes("createMeshOptimizer() was not used"),
       ),
     ).toBe(true);
-
-    logSpy.mockRestore();
   });
 
   it("restores cached pair violations via mesh.complete when files are unmodified", async () => {
-    mockCachePayload = stepCachePayload(
+    _mockCachePayload = stepCachePayload(
       {
         "src/clean.js": "hash-clean",
         "src/with-todo.js": "hash-todo",

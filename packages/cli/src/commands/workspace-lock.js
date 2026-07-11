@@ -12,9 +12,16 @@ export async function acquireWorkspaceLock(lockPath, context = {}) {
       await handle.write(String(process.pid));
       await handle.close();
       const release = () => {
-        try { fs.unlinkSync(lockPath); } catch { /* already released */ }
+        try {
+          fs.unlinkSync(lockPath);
+        } catch {
+          /* already released */
+        }
       };
-      const onInterrupt = () => { release(); context.onInterrupt?.(); };
+      const onInterrupt = () => {
+        release();
+        context.onInterrupt?.();
+      };
       process.once("SIGINT", onInterrupt);
       return () => {
         process.removeListener("SIGINT", onInterrupt);
@@ -26,7 +33,9 @@ export async function acquireWorkspaceLock(lockPath, context = {}) {
       if (Number.isInteger(owner)) {
         try {
           process.kill(owner, 0);
-          throw new Error(`Another instance of Chekr is already running in this workspace (Process ID: ${owner}).`);
+          throw new Error(
+            `Another instance of Chekr is already running in this workspace (Process ID: ${owner}).`,
+          );
         } catch (probeError) {
           if (probeError.message.startsWith("Another instance")) throw probeError;
         }

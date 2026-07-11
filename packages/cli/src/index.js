@@ -28,14 +28,27 @@ async function main() {
       if (!parsed.commandExplicit) {
         logger.info(renderGlobalHelp(pkg.version, commandRegistry));
       } else {
-        logger.info(renderHelp(pkg.version, invocation.definition, invocation.subcommand ? parsed.command : undefined));
+        logger.info(
+          renderHelp(
+            pkg.version,
+            invocation.definition,
+            invocation.subcommand ? parsed.command : undefined,
+          ),
+        );
       }
       return;
     }
 
     const invocation = resolveInvocation(parsed);
-    const result = await invocation.handler(invocation.flags, invocation.positionals, cwd, { logger });
-    if (result && result.passed === false && !String(invocation.flags.report ?? "").endsWith(".json")) process.exitCode = 1;
+    const result = await invocation.handler(invocation.flags, invocation.positionals, cwd, {
+      logger,
+    });
+    if (
+      result &&
+      result.passed === false &&
+      !String(invocation.flags.report ?? "").endsWith(".json")
+    )
+      process.exitCode = 1;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     logger.error(message);

@@ -3,7 +3,6 @@ import path from "node:path";
 import { loadConfig } from "../lib/core/config/load-config.js";
 import { resolveConfig } from "../lib/core/config/resolve-config.js";
 import { validateMarketplaceMeta } from "../lib/core/validator.js";
-import { ConfigError } from "../lib/helpers/config/validate-config.js";
 
 /**
  * @param {Record<string, string | boolean>} flags
@@ -26,14 +25,16 @@ export async function publishCommand(flags, positionals, cwd, context = {}) {
   const rawConfig = await loadConfig(/** @type {string} */ (flags.config), cwd);
   const config = resolveConfig(rawConfig, cwd);
 
-  const { marketplace, checksDir } = config;
+  const { marketplace } = config;
   if (!marketplace.repository) {
     throw new Error("Marketplace repository not configured in chekr.config.js");
   }
 
   const publishMeta = marketplace.publish?.[checkId];
   if (!publishMeta) {
-    throw new Error(`No publication metadata found for "${checkId}" in chekr.config.js under marketplace.publish`);
+    throw new Error(
+      `No publication metadata found for "${checkId}" in chekr.config.js under marketplace.publish`,
+    );
   }
 
   const meta = validateMarketplaceMeta({ ...publishMeta, id: checkId });
@@ -73,7 +74,15 @@ export async function publishCommand(flags, positionals, cwd, context = {}) {
     const remotePath = `rules/${meta.id}/${fileMap.dest}`;
 
     logger?.info(`  Uploading ${fileMap.dest}...`);
-    await uploadToGitHub(owner, repo, remotePath, content, branch, token, `Publish ${meta.id}: ${fileMap.dest}`);
+    await uploadToGitHub(
+      owner,
+      repo,
+      remotePath,
+      content,
+      branch,
+      token,
+      `Publish ${meta.id}: ${fileMap.dest}`,
+    );
   }
 
   // 3. Update registry.json
@@ -94,10 +103,11 @@ export async function publishCommand(flags, positionals, cwd, context = {}) {
     branch,
     token,
     `Update registry for ${meta.id} v${meta.version}`,
-    registrySha
+    registrySha,
   );
 
   logger?.info(`\nSuccessfully published ${meta.id} v${meta.version}`);
+  return { passed: true };
 }
 
 /**
@@ -112,7 +122,7 @@ export async function publishCommand(flags, positionals, cwd, context = {}) {
  */
 async function uploadToGitHub(owner, repo, path, content, branch, token, message, sha) {
   const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
-  
+
   // First, check if file exists to get SHA if not provided
   let currentSha = sha;
   if (!currentSha) {

@@ -1,16 +1,9 @@
 import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
+import { AnalysisRecorder } from "../lib/core/analysis/recorder.js";
 import { loadConfig, resolveConfig } from "../lib/core/engine.js";
 import { loadChecks, resolveStepOrder } from "../lib/core/loader.js";
-import { AnalysisRecorder } from "../lib/core/analysis/recorder.js";
 import { resolveStepSelector } from "../lib/helpers/index.js";
-import {
-  bold,
-  dim,
-  fail,
-  info,
-  pass as passColor,
-  fail as failColor,
-} from "../lib/utils/index.js";
+import { bold, dim, fail, fail as failColor, info, pass as passColor } from "../lib/utils/index.js";
 
 /**
  * Normalize a rule config entry into its default value and optional description.
@@ -73,7 +66,7 @@ export async function listStepCommand(flags, positionals, cwd, context = {}) {
 
   if (ordered.length === 0) {
     context.logger?.info("No checks discovered.");
-    return;
+    return { passed: true };
   }
 
   context.logger?.info(`Steps (${ordered.length})\n`);
@@ -111,6 +104,7 @@ export async function listStepCommand(flags, positionals, cwd, context = {}) {
     );
   }
   context.logger?.info("");
+  return { passed: true };
 }
 
 /**
@@ -209,7 +203,9 @@ export async function detailsCommand(flags, positionals, cwd, context = {}) {
     const exampleKey = keys[0];
     const { value: exampleValue } = describeEntry(ruleConfig[exampleKey]);
     context.logger?.info(`\n${bold("Override for a single run")}`);
-    context.logger?.info(info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`));
+    context.logger?.info(
+      info(`  chekr run --${check.id}.${exampleKey}=${formatValue(exampleValue)}`),
+    );
     context.logger?.info(
       dim(`  # selector may also be a name or number, e.g. --${stepNumber}.${exampleKey}=...`),
     );
@@ -223,7 +219,7 @@ export async function detailsCommand(flags, positionals, cwd, context = {}) {
   }
   context.logger?.info("");
 
-    // Analysis History for this step
+  // Analysis History for this step
   const analysisFile = /** @type {string | undefined} */ (config.analysisFile);
   const recorder = new AnalysisRecorder(cwd, analysisFile);
   const history = await recorder.getHistory();
@@ -269,4 +265,5 @@ export async function detailsCommand(flags, positionals, cwd, context = {}) {
     context.logger?.info(`  Avg duration: ${avgDuration.toFixed(1)}ms`);
     context.logger?.info("");
   }
+  return { passed: true };
 }

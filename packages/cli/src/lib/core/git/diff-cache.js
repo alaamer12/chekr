@@ -353,7 +353,7 @@ export async function findStepCacheByCommit(cacheRoot, checkId, commitHash) {
           directoryCache.set(cacheRoot, dirs);
           directoryPromises.delete(cacheRoot);
           return dirs;
-        } catch (err) {
+        } catch (_err) {
           directoryPromises.delete(cacheRoot);
           return [];
         }
@@ -511,7 +511,9 @@ export function formatIncrementalCacheBanner(gitContext, branchMeta, modifiedPat
   const previous = shortHead(branchMeta.head);
   const sameCommit = branchMeta.head === gitContext.head;
   const extra = sameCommit
-    ? fromBranch ? `${fromBranch}]` : ""
+    ? fromBranch
+      ? `${fromBranch}]`
+      : ""
     : ` (based on previous cache for ${previous})${fromBranch ? `, ${fromBranch}]` : ""}`;
 
   if (modifiedPathCount === 0) {

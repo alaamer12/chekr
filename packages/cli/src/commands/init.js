@@ -68,4 +68,6 @@ export async function initCommand(_flags, _positionals, cwd, context = {}) {
   context.logger?.info("  .chekr/checks/check_example.js");
   context.logger?.info("  .chekr/fixes/fix_example.js");
   context.logger?.info("  chekr.config.js");
+
+  return { passed: true };
 }

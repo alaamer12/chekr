@@ -1,10 +1,10 @@
+import { logger as defaultLogger } from "../../cli/logger.js";
 import { resolveStepSelector } from "../helpers/index.js";
 import { loadConfig } from "./config/load-config.js";
 import { resolveConfig } from "./config/resolve-config.js";
 import { loadChecks, resolveStepOrder } from "./loader.js";
 import { report } from "./reporter/index.js";
 import { runSteps } from "./runner.js";
-import { logger as defaultLogger } from "../../cli/logger.js";
 
 /**
  * Run the chekr engine.
@@ -28,6 +28,7 @@ export async function run(inputConfig = {}) {
   const { configPath, loadFileConfig, ...cliPatch } = inputConfig;
   const globalConfig = resolveConfig(fileConfig, cliPatch, { cwd });
   const logger = inputConfig.logger ?? defaultLogger;
+  globalConfig.logger = logger;
 
   const checksDir = /** @type {string} */ (globalConfig.checksDir) ?? "./.chekr/checks";
   const checks = await loadChecks(checksDir, cwd, logger);
@@ -36,8 +37,7 @@ export async function run(inputConfig = {}) {
   // Resolve CLI `--<selector>.<KEY>` overrides to canonical check ids so the
   // per-step merge can look them up by id, isolated from same-named keys
   // declared in other steps.
-  globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks);
-  globalConfig.logger = logger;
+  globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks, logger);
 
   const stepResults = await runSteps({
     checks: ordered,
@@ -78,9 +78,10 @@ export async function run(inputConfig = {}) {
  * When two selectors resolve to the same id, later ones win (shallow-merged).
  * @param {unknown} stepConfigs
  * @param {import('./loader.js').LoadedCheck[]} checks
+ * @param {import('../../cli/logger.js').Logger} logger
  * @returns {Record<string, Record<string, unknown>>}
  */
-function resolveStepConfigsById(stepConfigs, checks) {
+function resolveStepConfigsById(stepConfigs, checks, logger) {
   /** @type {Record<string, Record<string, unknown>>} */
   const byId = {};
   if (!stepConfigs || typeof stepConfigs !== "object") return byId;
