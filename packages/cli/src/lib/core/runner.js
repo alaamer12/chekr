@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { chunk, resolveStepConfig, resolveSubCheckerConfig, toAbsolute } from "../helpers/index.js";
 import { dim, fail, parseIgnoreDirectives, warn } from "../utils/index.js";
 import { isMeshResult } from "../utils/mesh-optimizer.js";
@@ -21,6 +22,9 @@ import {
   stepCachePath,
 } from "./git/diff-cache.js";
 import { diffPaths, getGitContext, isGitAvailable } from "./git/git-service.js";
+import { createGraphEngine } from "./graph/engine.js";
+import { checkBigRepo, resolveCGCConfig } from "./graph/index.js";
+import { createQueryContext } from "./graph/query.js";
 import { clearProgress, renderProgress, setProgressContext } from "./progress.js";
 import { printStepResult, printViolations } from "./reporter/default.js";
 import { scanFiles } from "./scanner.js";
@@ -183,6 +187,7 @@ export async function prepareStep({
   const files = await scanFiles(resolved, globalConfig);
   let toCheck = files;
   let skipped = [];
+  const violations = [];
 
   const useCache = globalConfig.cache !== false && gitContext;
   let cachedFileHashes = {};
@@ -191,8 +196,19 @@ export async function prepareStep({
   const currentHashes = new Map();
   let cacheDir = "";
 
+  _activeStepId = check.id;
+  _activeScopedFiles = files;
+  _activeCheckedFiles = [];
+  _activeViolations = violations;
+  _activeCachedFiles = {};
+
   if (useCache) {
     cacheDir = toAbsolute(/** @type {string} */ (globalConfig.cacheDir ?? ".chekr-cache"), cwd);
+    _activeCacheDir = cacheDir;
+
+    const gitContext = await getGitContext(cwd);
+    const branchMeta = await getBranchCacheMeta(cacheDir, gitContext);
+    const _cachePath = stepCachePath(cacheDir, gitContext, check.id);
 
     // 1. Find the best cache for the exact commit across ALL folders
     let stepCache = await findStepCacheByCommit(cacheDir, check.id, gitContext.head);
@@ -249,6 +265,7 @@ export async function prepareStep({
     stepNum,
     cacheDir,
     optimize,
+    violations,
   };
 }
 
@@ -274,12 +291,11 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
     stepNum,
     cacheDir,
     optimize,
+    violations,
   } = prepared;
 
   const cwd = /** @type {string} */ (globalConfig.cwd ?? process.cwd());
 
-  /** @type {Record<string, unknown>[]} */
-  const violations = [];
   const suppressedFindings = [];
   const diagnostics = [];
   let fullyCached = false;
@@ -319,7 +335,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
     if (runRepo) {
       const context = {
         optimize,
-        unmodifiedFiles: new Set(skipped),
+        unmodifiedFiles: new Set(prepared.skipped),
         cachedViolations,
         cwd,
         stepConfig: resolved,
@@ -408,6 +424,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
     config: resolved.config ?? {},
     cwd,
     stepConfig: resolved,
+    graph: globalConfig._graphQueryContext || null,
     report: (v) => {
       violations.push(...normalizeViolations(v, { checkId: check.id, step: stepNum }));
     },
@@ -492,48 +509,25 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
     files.length > 0 &&
     skipped.length === files.length;
 
-  // When a step with optimize:true is fully cached, the repoFn is skipped entirely,
-  // meaning createMeshOptimizer().complete() is never called, so cachedViolations are
-  // never restored. We must restore them here directly.
-  if (fullyCached && optimize && violations.length === 0 && cachedViolations.length > 0) {
-    violations.push(
-      ...cachedViolations
-        .map((v) => normalizeViolation(v, { checkId: check.id, step: stepNum }))
-        .filter((v) => v !== null),
-    );
-  }
-
   if (useCache && gitContext) {
-    const rawViolations = [...violations];
     const cachePath = stepCachePath(cacheDir, gitContext, check.id);
     const filesForCache = buildFilesForCache(files, _activeCheckedFiles, cachedFileHashes);
     _activeCachedFiles = filesForCache;
-    // Only write cache when we actually ran the check (not when fully cached).
-    // Re-saving on a fully-cached run would overwrite with stale data if violations
-    // were just replayed and not freshly computed.
     if (!fullyCached) {
-      await saveStepCache(cachePath, gitContext, filesForCache, rawViolations);
+      await saveStepCache(cachePath, gitContext, filesForCache, violations);
     }
   }
 
-  const rawViolations = [...violations];
   const sourceByFile = new Map(_activeCheckedFiles.map((entry) => [entry.file, entry.source]));
-  for (const filePath of files) {
-    if (!sourceByFile.has(filePath)) {
-      try {
-        sourceByFile.set(filePath, await readFile(toAbsolute(filePath, cwd), "utf8"));
-      } catch {
-        // An unreadable file cannot safely contribute suppression metadata.
-      }
-    }
-  }
-
+  const allRaw = [...violations];
+  const processedViolations = [];
   violations.length = 0;
-  for (const violation of rawViolations) {
+
+  for (const violation of allRaw) {
     const filePath = typeof violation.file === "string" ? violation.file : undefined;
     const source = filePath ? sourceByFile.get(filePath) : undefined;
     if (!source || typeof violation.line !== "number") {
-      violations.push(violation);
+      processedViolations.push(violation);
       continue;
     }
 
@@ -565,10 +559,11 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
         },
       });
     } else {
-      violations.push(violation);
+      processedViolations.push(violation);
     }
   }
 
+  violations.push(...processedViolations);
   _activeViolations = violations;
 
   return {
@@ -788,6 +783,50 @@ export async function runSteps({ checks, globalConfig }) {
     }
   }
 
+  // ── Code Graph Context (experimental) ─────────────────────────────────────
+  const experimentalConfig = globalConfig.experimental;
+  const cgcUserConfig =
+    experimentalConfig && typeof experimentalConfig === "object"
+      ? experimentalConfig.codeGraph
+      : undefined;
+  const cgcConfig = resolveCGCConfig(cgcUserConfig);
+
+  /** @type {import('./graph/engine.js').GraphEngine | null} */
+  let graphEngine = null;
+
+  if (cgcConfig.enabled && cgcConfig.autoIndex) {
+    // Auto-index: update graph before running checks
+    try {
+      const graphDir = resolve(cwd, cgcConfig.persistDir);
+      graphEngine = await createGraphEngine(graphDir);
+      if (graphEngine.isAvailable()) {
+        globalConfig._graphQueryContext = createQueryContext(graphEngine);
+        if (verbose) {
+          console.log(dim("Code graph: active (auto-index enabled)."));
+        }
+      }
+    } catch {
+      // Graph unavailable — continue without it
+    }
+  } else if (cgcConfig.enabled) {
+    // Graph enabled but auto-index off: try to open existing graph read-only
+    try {
+      const graphDir = resolve(cwd, cgcConfig.persistDir);
+      graphEngine = await createGraphEngine(graphDir, { readOnly: true });
+      if (graphEngine.isAvailable() && graphEngine.getManifest()?.fileCount > 0) {
+        globalConfig._graphQueryContext = createQueryContext(graphEngine);
+        if (verbose) {
+          console.log(dim("Code graph: active (using existing index)."));
+        }
+      }
+    } catch {
+      // Continue without graph
+    }
+  } else if (cgcConfig.suggestIndexing && !quiet) {
+    // Not enabled — check if we should suggest it
+    // (deferred until after files are scanned in first step)
+  }
+
   const sigintHandler = () => {
     _cancelled = true;
     clearProgress();
@@ -804,6 +843,7 @@ export async function runSteps({ checks, globalConfig }) {
   const analysisFile = /** @type {string | undefined} */ (globalConfig.analysisFile);
   const analysisConfig = /** @type {object | undefined} */ (globalConfig.analysis);
   const recorder = new AnalysisRecorder(cwd, analysisFile, analysisConfig);
+  let bigRepoSuggestionShown = false;
 
   try {
     const preparationPromises = checks.map((check, i) =>
@@ -869,6 +909,15 @@ export async function runSteps({ checks, globalConfig }) {
 
       results.push(result);
 
+      // Big-repo suggestion (once, after first step so we have file counts)
+      if (!bigRepoSuggestionShown && !cgcConfig.enabled && result.cacheInfo?.filesInScope) {
+        const { isBig, message } = checkBigRepo(result.cacheInfo.filesInScope, cgcConfig);
+        if (isBig && message) {
+          globalConfig.logger?.info(`\n${dim(message)}\n`);
+          bigRepoSuggestionShown = true;
+        }
+      }
+
       const bail = prepared.resolvedConfig.bail ?? globalConfig.bail;
       if (result.status === "fail" && bail !== false) {
         if (!quiet) {
@@ -894,6 +943,12 @@ export async function runSteps({ checks, globalConfig }) {
     _activeCachedFiles = {};
     _activeCheckedFiles = [];
     _activeViolations = [];
+
+    // Close graph engine if opened
+    if (graphEngine) {
+      await graphEngine.close();
+      graphEngine = null;
+    }
   }
 
   return results;

@@ -20,7 +20,7 @@ async function main() {
 
     if (parsed.version) {
       logger.info(pkg.version);
-      return;
+      process.exit(0);
     }
 
     if (parsed.help) {
@@ -36,7 +36,7 @@ async function main() {
           ),
         );
       }
-      return;
+      process.exit(0);
     }
 
     const invocation = resolveInvocation(parsed);
