@@ -260,3 +260,6 @@ local_settings.py
 # Documentation builds
 docs/_build/
 site/
+
+# Benchmarks
+scratch/benchmark-cgc/
