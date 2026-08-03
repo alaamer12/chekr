@@ -194,18 +194,15 @@ async function runFullIndex({ files, cwd, engine, callbacks }) {
     onProgress: callbacks.onProgress,
   });
 
-  // Calculate symbol and edge counts
   let symbolCount = 0;
-  let edgeCount = 0;
   for (const result of results) {
     if (result.symbols) symbolCount += result.symbols.length;
-    if (result.imports) edgeCount += result.imports.length;
-    // Each symbol export is also an edge in our schema (File)-[EXPORTS]->(Symbol)
-    if (result.symbols) edgeCount += result.symbols.length;
   }
 
-  // Persist to graph
-  await persistResults(engine, results, cwd);
+  // Persist to graph. edgeCount counts edges actually written — EXPORTS (one per
+  // symbol) plus the import edges that resolved to an indexed file.
+  const importEdges = await persistResults(engine, results, cwd);
+  const edgeCount = symbolCount + importEdges;
 
   // Report warnings
   if (callbacks.onWarning) {
@@ -305,11 +302,8 @@ async function runIncrementalIndex({ files, cwd, engine, callbacks, config }) {
     // Calculate delta for symbols and edges
     // Note: This is an approximation for incremental, full count is refreshed on status
     let symbolCount = 0;
-    let edgeCount = 0;
     for (const result of results) {
       if (result.symbols) symbolCount += result.symbols.length;
-      if (result.imports) edgeCount += result.imports.length;
-      if (result.symbols) edgeCount += result.symbols.length;
     }
 
     // Remove old data for modified files before persisting new data
@@ -317,7 +311,8 @@ async function runIncrementalIndex({ files, cwd, engine, callbacks, config }) {
       await removeFileFromGraph(engine, filePath);
     }
 
-    await persistResults(engine, results, cwd);
+    const importEdges = await persistResults(engine, results, cwd);
+    const edgeCount = symbolCount + importEdges;
 
     if (callbacks.onWarning) {
       for (const result of results) {
@@ -361,6 +356,10 @@ async function runIncrementalIndex({ files, cwd, engine, callbacks, config }) {
 
 /**
  * Persist indexing results to the graph database.
+ *
+ * Two passes: all nodes first, then all import edges — see `persistImportEdges`.
+ *
+ * @returns {Promise<number>} number of import edges created
  */
 async function persistResults(engine, results, _cwd) {
   for (const result of results) {
@@ -449,11 +448,41 @@ async function persistResults(engine, results, _cwd) {
         // Edge might already exist
       }
     }
+  }
 
-    // Persist import edges
+  return persistImportEdges(engine, results);
+}
+
+/**
+ * Second pass: create the `IMPORTS` edges.
+ *
+ * Deliberately separate from node creation. When both ran in one pass, an edge
+ * whose target had not been written yet failed and was swallowed — with files
+ * processed in path order that silently dropped most import edges, leaving a
+ * graph that reported a healthy `edgeCount` while containing no relationships
+ * at all.
+ *
+ * @param {GraphEngine} engine
+ * @param {IndexResult[]} results
+ * @returns {Promise<number>} number of edges actually created
+ */
+async function persistImportEdges(engine, results) {
+  /** @type {Set<string>} */
+  let knownPaths;
+  try {
+    const rows = await engine.query("MATCH (f:File) RETURN f.path AS path");
+    knownPaths = new Set(rows.map((r) => r.path));
+  } catch {
+    return 0;
+  }
+
+  let created = 0;
+  for (const result of results) {
+    const from = result.file?.path;
+    if (!from || !result.imports) continue;
+
     for (const imp of result.imports) {
-      // Resolve specifier to a file path if it's a relative import
-      const targetPath = resolveImportSpecifier(imp.toSpecifier, f.path);
+      const targetPath = resolveImportTarget(imp.toSpecifier, from, knownPaths);
       if (!targetPath) continue;
 
       try {
@@ -461,17 +490,49 @@ async function persistResults(engine, results, _cwd) {
           `MATCH (source:File {path: $from}), (target:File {path: $to})
            CREATE (source)-[:IMPORTS {specifier: $specifier, isDynamic: $isDynamic}]->(target)`,
           {
-            from: f.path,
+            from,
             to: targetPath,
             specifier: imp.toSpecifier,
             isDynamic: imp.isDynamic,
           },
         );
+        created++;
       } catch {
-        // Target file might not be indexed yet — this is fine
+        // A duplicate edge or an unwritable target must not fail the index.
       }
     }
   }
+
+  return created;
+}
+
+/** Extensions tried for an extension-less relative specifier, in resolution order. */
+const IMPORT_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
+
+/**
+ * Resolve a relative specifier to a path that actually exists in the graph.
+ *
+ * Most source imports omit the extension (`./hub`), so an exact-string match
+ * alone finds almost nothing. Candidates are checked against the indexed path
+ * set, which keeps edges accurate without touching the filesystem.
+ *
+ * @param {string} specifier
+ * @param {string} fromFile
+ * @param {Set<string>} knownPaths
+ * @returns {string | null}
+ */
+function resolveImportTarget(specifier, fromFile, knownPaths) {
+  const base = resolveImportSpecifier(specifier, fromFile);
+  if (!base) return null;
+
+  if (knownPaths.has(base)) return base;
+  for (const ext of IMPORT_EXTENSIONS) {
+    if (knownPaths.has(base + ext)) return base + ext;
+  }
+  for (const ext of IMPORT_EXTENSIONS) {
+    if (knownPaths.has(`${base}/index${ext}`)) return `${base}/index${ext}`;
+  }
+  return null;
 }
 
 /**

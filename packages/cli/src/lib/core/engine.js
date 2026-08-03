@@ -2,6 +2,7 @@ import { logger as defaultLogger } from "../../cli/logger.js";
 import { resolveStepSelector } from "../helpers/index.js";
 import { loadConfig } from "./config/load-config.js";
 import { resolveConfig } from "./config/resolve-config.js";
+import { ConfigError } from "./config/validate-config.js";
 import { loadChecks, resolveStepOrder } from "./loader.js";
 import { report } from "./reporter/index.js";
 import { runSteps } from "./runner.js";
@@ -37,7 +38,7 @@ export async function run(inputConfig = {}) {
   // Resolve CLI `--<selector>.<KEY>` overrides to canonical check ids so the
   // per-step merge can look them up by id, isolated from same-named keys
   // declared in other steps.
-  globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks, logger);
+  globalConfig.stepConfigsById = resolveStepConfigsById(globalConfig.stepConfigs, checks);
 
   const stepResults = await runSteps({
     checks: ordered,
@@ -76,12 +77,13 @@ export async function run(inputConfig = {}) {
 /**
  * Resolve selector-keyed CLI step overrides to a map keyed by canonical id.
  * When two selectors resolve to the same id, later ones win (shallow-merged).
+ * Throws when a selector matches no step, so a typo can never be swallowed.
+ * @throws {ConfigError}
  * @param {unknown} stepConfigs
  * @param {import('./loader.js').LoadedCheck[]} checks
- * @param {import('../../cli/logger.js').Logger} logger
  * @returns {Record<string, Record<string, unknown>>}
  */
-function resolveStepConfigsById(stepConfigs, checks, logger) {
+function resolveStepConfigsById(stepConfigs, checks) {
   /** @type {Record<string, Record<string, unknown>>} */
   const byId = {};
   if (!stepConfigs || typeof stepConfigs !== "object") return byId;
@@ -91,10 +93,13 @@ function resolveStepConfigsById(stepConfigs, checks, logger) {
   )) {
     const id = resolveStepSelector(selector, checks);
     if (!id) {
-      logger.warn(
-        `\x1b[33m⚠️  Warning: --${selector}.* override targets unknown step "${selector}" (ignored).\x1b[0m`,
+      // Hard failure, not a warning: a silently dropped `--a.b=c` override once
+      // invalidated an entire benchmark run (--experimental.codeGraph.enabled=false
+      // was accepted, mapped to an unknown step, and discarded).
+      throw new ConfigError(
+        `--${selector}.* override targets unknown step "${selector}". ` +
+          "Use a step id, number, or name from `chekr list`.",
       );
-      continue;
     }
     byId[id] = { ...(byId[id] ?? {}), ...values };
   }

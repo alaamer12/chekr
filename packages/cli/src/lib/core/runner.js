@@ -39,7 +39,17 @@ import { normalizeViolation, normalizeViolations } from "./violation.js";
  * @property {Array<Record<string, unknown>>} violations
  * @property {Array<Record<string, unknown>>} suppressedFindings
  * @property {Array<Record<string, unknown>>} diagnostics
- * @property {{ checked: number, skipped: number, filesInScope: number, ignored?: number, fullyCached?: boolean, optimize?: boolean, meshSkippedPairs?: number }} cacheInfo
+ * @property {{ checked: number, skipped: number, filesInScope: number, ignored?: number, fullyCached?: boolean, optimize?: boolean, meshSkippedPairs?: number, pairStats?: PairStats }} cacheInfo
+ */
+
+/**
+ * Pair-space accounting reported by O(N²) repo checks, so a speedup claim can be
+ * backed by pairs actually skipped rather than by a clock alone.
+ * @typedef {object} PairStats
+ * @property {number} candidatePairs
+ * @property {number} graphPrunedPairs
+ * @property {number} comparisonsRun
+ * @property {boolean} graphPruningActive
  */
 
 /** @type {import('./git/git-service.js').GitContext | null} */
@@ -270,6 +280,39 @@ export async function prepareStep({
 }
 
 /**
+ * Single source of truth for the object handed to check functions.
+ *
+ * Both the repo-level and the per-file call sites build their context here so
+ * the two can never drift apart again — a missing `graph` key on the repo-level
+ * context is exactly what made Code Graph Context invisible to `repoFn` checks.
+ *
+ * @param {object} params
+ * @param {Record<string, any>} params.resolved resolved step config
+ * @param {string} params.cwd
+ * @param {Record<string, any>} params.globalConfig
+ * @param {string} params.checkId
+ * @param {number} params.stepNum
+ * @param {import('chekr').Violation[]} params.violations sink for `report()`
+ * @param {Record<string, unknown>} [params.extra] call-site-specific additions
+ * @returns {Record<string, any>}
+ */
+function buildCheckContext({ resolved, cwd, globalConfig, checkId, stepNum, violations, extra }) {
+  return {
+    ignoreMarker: resolved.ignoreMarker,
+    options: resolved.options ?? {},
+    config: resolved.config ?? {},
+    cwd,
+    stepConfig: resolved,
+    checkId,
+    graph: globalConfig._graphQueryContext || null,
+    report: (v) => {
+      violations.push(...normalizeViolations(v, { checkId, step: stepNum }));
+    },
+    ...extra,
+  };
+}
+
+/**
  * @param {PreparedStep} prepared
  * @param {Record<string, unknown>} globalConfig
  * @param {import('./git/git-service.js').GitContext | null} [gitContext]
@@ -306,45 +349,53 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
   _activeViolations = violations;
   _activeCachedFiles = cachedFileHashes;
 
-  if (useCache && stepCacheHit) {
-    if (!optimize) {
-      const restoredViolations = cachedViolations
-        .map((v) => normalizeViolation(v, { checkId: check.id, step: stepNum }))
-        .filter((v) => v !== null);
-      const skippedSet = new Set(skipped);
-      violations.push(
-        ...restoredViolations.filter((v) => {
-          const vFiles = /** @type {string[]} */ (v._files ?? [/** @type {string} */ (v.file)]);
-          return vFiles.every((f) => skippedSet.has(f));
-        }),
-      );
-    }
-  }
-
   let runRepo = false;
   let meshSkippedPairs = 0;
+  /** @type {PairStats | undefined} */
+  let pairStats;
   const repoFn = check.repoFn;
   const checkProject = check.checkProject;
+  const hasRepoCheck = typeof repoFn === "function" || typeof checkProject === "function";
 
-  if (typeof repoFn === "function" || typeof checkProject === "function") {
+  if (hasRepoCheck) {
     runRepo =
       !useCache ||
       !gitContext ||
       needsRepoLevelCheck(files, cachedFileHashes, modifiedPaths, currentHashes);
+  }
 
+  // With `optimize: true` the repo check restores its own cache hits through
+  // `mesh.complete()` — but only if it actually runs. When the step is fully
+  // cached the check is skipped, so the cached violations must be restored here
+  // or the step silently reports zero findings.
+  if (useCache && stepCacheHit && (!optimize || !runRepo)) {
+    const restoredViolations = cachedViolations
+      .map((v) => normalizeViolation(v, { checkId: check.id, step: stepNum }))
+      .filter((v) => v !== null);
+    const skippedSet = new Set(skipped);
+    violations.push(
+      ...restoredViolations.filter((v) => {
+        const vFiles = /** @type {string[]} */ (v._files ?? [/** @type {string} */ (v.file)]);
+        return vFiles.every((f) => skippedSet.has(f));
+      }),
+    );
+  }
+
+  if (hasRepoCheck) {
     if (runRepo) {
-      const context = {
-        optimize,
-        unmodifiedFiles: new Set(prepared.skipped),
-        cachedViolations,
+      const context = buildCheckContext({
+        resolved,
         cwd,
-        stepConfig: resolved,
-        config: resolved.config ?? {},
+        globalConfig,
         checkId: check.id,
-        report: (v) => {
-          violations.push(...normalizeViolations(v, { checkId: check.id, step: stepNum }));
+        stepNum,
+        violations,
+        extra: {
+          optimize,
+          unmodifiedFiles: new Set(prepared.skipped),
+          cachedViolations,
         },
-      };
+      });
 
       const onProgress =
         typeof repoFn === "function"
@@ -367,13 +418,22 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
         }
 
         if (result && typeof result === "object" && "violations" in result) {
-          const payload = /** @type {{ violations: unknown, meshSkippedPairs?: number }} */ (
-            result
-          );
+          const payload =
+            /** @type {{ violations: unknown, meshSkippedPairs?: number } & Partial<PairStats>} */ (
+              result
+            );
           violations.push(
             ...normalizeViolations(payload.violations, { checkId: check.id, step: stepNum }),
           );
           meshSkippedPairs = payload.meshSkippedPairs ?? 0;
+          if (typeof payload.candidatePairs === "number") {
+            pairStats = {
+              candidatePairs: payload.candidatePairs,
+              graphPrunedPairs: payload.graphPrunedPairs ?? 0,
+              comparisonsRun: payload.comparisonsRun ?? 0,
+              graphPruningActive: payload.graphPruningActive === true,
+            };
+          }
         } else {
           violations.push(...normalizeViolations(result, { checkId: check.id, step: stepNum }));
         }
@@ -418,17 +478,14 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
     }
   }
 
-  const context = {
-    ignoreMarker: resolved.ignoreMarker,
-    options: resolved.options ?? {},
-    config: resolved.config ?? {},
+  const context = buildCheckContext({
+    resolved,
     cwd,
-    stepConfig: resolved,
-    graph: globalConfig._graphQueryContext || null,
-    report: (v) => {
-      violations.push(...normalizeViolations(v, { checkId: check.id, step: stepNum }));
-    },
-  };
+    globalConfig,
+    checkId: check.id,
+    stepNum,
+    violations,
+  });
 
   const concurrency = /** @type {number} */ (resolved.concurrency ?? globalConfig.concurrency ?? 4);
   const parallel = globalConfig.parallel !== false;
@@ -583,6 +640,7 @@ export async function executeStep(prepared, globalConfig, gitContext = null) {
       fullyCached,
       optimize,
       meshSkippedPairs,
+      pairStats,
     },
   };
 }
@@ -827,9 +885,27 @@ export async function runSteps({ checks, globalConfig }) {
     // (deferred until after files are scanned in first step)
   }
 
+  /**
+   * Release the graph engine. Idempotent: repeated calls are a no-op so the DB
+   * directory is never left locked, whether we exit normally, bail, or SIGINT.
+   * @returns {Promise<void>}
+   */
+  const closeGraphEngine = async () => {
+    const engine = graphEngine;
+    if (!engine) return;
+    graphEngine = null;
+    globalConfig._graphQueryContext = null;
+    try {
+      await engine.close();
+    } catch {
+      // Closing a graph we can no longer reach must never fail the run.
+    }
+  };
+
   const sigintHandler = () => {
     _cancelled = true;
     clearProgress();
+    void closeGraphEngine();
     if (_cacheEnabled && _activeGitContext && _activeStepId) {
       globalConfig.logger?.warn(warn(`\nInterrupted ${_activeStepId}! Run aborted.\n`));
     }
@@ -944,11 +1020,7 @@ export async function runSteps({ checks, globalConfig }) {
     _activeCheckedFiles = [];
     _activeViolations = [];
 
-    // Close graph engine if opened
-    if (graphEngine) {
-      await graphEngine.close();
-      graphEngine = null;
-    }
+    await closeGraphEngine();
   }
 
   return results;

@@ -91,6 +91,17 @@ export function cliToConfigPatch(flags, positionals) {
   if (flags["clear-cache"] === true) actions.clearCache = true;
   if (flags["no-parallel"] === true) patch.parallel = false;
   if (flags["no-gitignore"] === true) patch.gitignore = null;
+  // Code Graph Context. `no-cgc` is applied last so it wins when both are passed.
+  for (const [flag, enabled] of /** @type {[string, boolean][]} */ ([
+    ["cgc", true],
+    ["no-cgc", false],
+  ])) {
+    if (flags[flag] !== true) continue;
+    const experimental = /** @type {Record<string, unknown>} */ (patch.experimental ?? {});
+    const codeGraph = /** @type {Record<string, unknown>} */ (experimental.codeGraph ?? {});
+    patch.experimental = { ...experimental, codeGraph: { ...codeGraph, enabled } };
+  }
+
   if (flags.changed === true) patch.scanMode = "changed";
   if (flags.staged === true) patch.scanMode = "staged";
   if (typeof flags.concurrency === "string")

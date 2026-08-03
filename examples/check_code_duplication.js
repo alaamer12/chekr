@@ -19,6 +19,7 @@ import { compareBlocks, buildTree, serializeBlock, DEFAULT_CONFIG } from "../../
 import { walkFiles } from "@chekr/utils";
 import { matchesScope } from "../../support/scope-matcher.js";
 import { createMeshOptimizer } from "@chekr/cli/mesh";
+import { createGraphPruner } from "@chekr/cli/graph-pruner";
 
 /** Duplication confidence (0–100) above which a pair is reported. */
 export const DUPLICATION_SCORE_THRESHOLD = 75;
@@ -315,6 +316,10 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 	const mesh = createMeshOptimizer(context);
 	mesh.announce();
 
+	// All Code Graph Context IO is resolved here, before any comparison work, so
+	// the batch loops below stay synchronous between `await` points.
+	const pruner = await createGraphPruner(context, files);
+
 	const blocks = [];
 	let parsed = 0;
 	for (const relPath of files) {
@@ -360,15 +365,23 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 		bySignature.get(bucketKey).push(block);
 	}
 
+	let candidatePairs = 0;
+	let comparisonsRun = 0;
+
 	for (const group of bySignature.values()) {
 		if (group.length < 2) continue;
 		for (let i = 0; i < group.length; i++) {
 			for (let j = i + 1; j < group.length; j++) {
 				const a = group[i], b = group[j];
 				if (a.file === b.file) continue;
-				
-				if (mesh.skipPair(a.file, b.file)) continue;
+				candidatePairs++;
 
+				// Mesh first: it also drives its own skippedPairs accounting and
+				// cached-violation restoration, which pruning must not hide from it.
+				if (mesh.skipPair(a.file, b.file)) continue;
+				if (pruner.skipPair(a.file, b.file)) continue;
+
+				comparisonsRun++;
 				const { confidence } = compareComponentPair(a, b);
 				if (confidence > DUPLICATION_SCORE_THRESHOLD) recordPair(a, b, confidence);
 			}
@@ -395,8 +408,10 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 				if (!shouldCompareCandidates(a, b)) continue;
 				// Skip pairs already handled by the fast-path signature bucket
 				if (a.signature && b.signature && a.signature === b.signature) continue;
+				candidatePairs++;
 
 				if (mesh.skipPair(a.file, b.file)) continue;
+				if (pruner.skipPair(a.file, b.file)) continue;
 
 				allTasks.push({ a, b });
 			}
@@ -425,9 +440,17 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 		if (onProgress) onProgress(done, totalTasks);
 	}
 
+	comparisonsRun += totalTasks;
+
 	const newViolations = pairsToViolations(pairs);
-	
-	return mesh.complete(newViolations);
+
+	return {
+		...mesh.complete(newViolations),
+		candidatePairs,
+		graphPrunedPairs: pruner.prunedPairs,
+		comparisonsRun,
+		graphPruningActive: pruner.active,
+	};
 }
 
 

@@ -1,5 +1,6 @@
 import { analysisCommand } from "../commands/analysis.js";
 import { fixCommand } from "../commands/fix.js";
+import { indexCommand } from "../commands/index.js";
 import { initCommand } from "../commands/init.js";
 import { installCommand } from "../commands/install.js";
 import { listCommand } from "../commands/list.js";
@@ -8,7 +9,6 @@ import { publishCommand } from "../commands/publish.js";
 import { runCommand } from "../commands/run.js";
 import { detailsCommand, listStepCommand } from "../commands/step.js";
 import { validateCommand } from "../commands/validate.js";
-import { indexCommand } from "../commands/index.js";
 
 const booleanOptions = [
   { name: "force", description: "Overwrite existing files" },
@@ -27,6 +27,8 @@ const booleanOptions = [
   { name: "status", description: "Show graph statistics" },
   { name: "reset", description: "Delete the graph and rebuild" },
   { name: "json", description: "Output in JSON format" },
+  { name: "cgc", description: "Enable Code Graph Context (experimental)" },
+  { name: "no-cgc", description: "Disable Code Graph Context" },
 ];
 
 const commonOptions = [

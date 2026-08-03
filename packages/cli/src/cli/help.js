@@ -39,6 +39,8 @@ ${commandLines.join("\n")}
 
 Options:
   --no-cache             Disable result caching
+  --cgc                  Enable Code Graph Context (experimental)
+  --no-cgc               Disable Code Graph Context
   --version, -v          Show version
   --help, -h             Show help
 `;

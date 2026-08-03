@@ -1,0 +1,180 @@
+{
+  "generatedAt": "2026-08-03T19:49:10.415Z",
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v24.16.0"
+  },
+  "fixture": {
+    "dir": "F:\\Projects\\Languages\\Websites\\chekr\\scratch\\bench-fixture",
+    "files": 80,
+    "clusters": 20,
+    "duplicatePairs": 20,
+    "seed": 20260803
+  },
+  "protocol": {
+    "iterations": 5,
+    "warmups": 2,
+    "modeOrder": "reshuffled every iteration"
+  },
+  "indexMs": 28064,
+  "digestsMatch": true,
+  "recall": {
+    "losslessViolations": 172,
+    "pruningViolations": 120,
+    "missed": 52,
+    "recallPct": 69.8
+  },
+  "modes": [
+    {
+      "mode": "baseline",
+      "prunes": false,
+      "isolates": "true quadratic cost — no CGC, no Mesh",
+      "checkMs": {
+        "min": 64432.7,
+        "median": 71674.9,
+        "mean": 72693.4,
+        "stddev": 8235.1
+      },
+      "processMs": {
+        "min": 64437,
+        "median": 71679,
+        "mean": 72696.8,
+        "stddev": 8234.2
+      },
+      "candidatePairs": 2996,
+      "graphPrunedPairs": 0,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 2996,
+      "graphPruningActive": false,
+      "violationCount": 172,
+      "violationDigest": "c7bdc00bad6748d621472e0e854be8c7e59772c9d3fc86b5770f50b81413ed7b",
+      "speedup": 1
+    },
+    {
+      "mode": "cgc",
+      "prunes": true,
+      "isolates": "graph pruning alone",
+      "checkMs": {
+        "min": 3016.5,
+        "median": 3313.1,
+        "mean": 3250.3,
+        "stddev": 177.5
+      },
+      "processMs": {
+        "min": 3019,
+        "median": 3315,
+        "mean": 3254.6,
+        "stddev": 180.3
+      },
+      "candidatePairs": 2996,
+      "graphPrunedPairs": 2876,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 120,
+      "graphPruningActive": true,
+      "violationCount": 120,
+      "violationDigest": "3a3811eedb97a55cdb582f56fa62ae88b9b4cd51631eb3370e9145e2a6d98631",
+      "speedup": 21.6
+    },
+    {
+      "mode": "mesh",
+      "prunes": false,
+      "isolates": "Mesh alone, warm cache",
+      "checkMs": {
+        "min": 616.8,
+        "median": 802.3,
+        "mean": 852.1,
+        "stddev": 169.4
+      },
+      "processMs": {
+        "min": 619,
+        "median": 807,
+        "mean": 855.2,
+        "stddev": 169.5
+      },
+      "candidatePairs": 0,
+      "graphPrunedPairs": 0,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 0,
+      "graphPruningActive": false,
+      "violationCount": 172,
+      "violationDigest": "c7bdc00bad6748d621472e0e854be8c7e59772c9d3fc86b5770f50b81413ed7b",
+      "speedup": 89.3
+    },
+    {
+      "mode": "cgc+mesh",
+      "prunes": true,
+      "isolates": "both, warm cache",
+      "checkMs": {
+        "min": 760.4,
+        "median": 944.1,
+        "mean": 10859.7,
+        "stddev": 19910.5
+      },
+      "processMs": {
+        "min": 763,
+        "median": 947,
+        "mean": 10862.6,
+        "stddev": 19910.3
+      },
+      "candidatePairs": 0,
+      "graphPrunedPairs": 0,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 0,
+      "graphPruningActive": false,
+      "violationCount": 120,
+      "violationDigest": "3a3811eedb97a55cdb582f56fa62ae88b9b4cd51631eb3370e9145e2a6d98631",
+      "speedup": 75.9
+    },
+    {
+      "mode": "incremental",
+      "prunes": true,
+      "isolates": "single-file-change path",
+      "checkMs": {
+        "min": 905.9,
+        "median": 1042.5,
+        "mean": 1408.8,
+        "stddev": 774.9
+      },
+      "processMs": {
+        "min": 908,
+        "median": 1046,
+        "mean": 1412,
+        "stddev": 774.8
+      },
+      "candidatePairs": 0,
+      "graphPrunedPairs": 0,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 0,
+      "graphPruningActive": false,
+      "violationCount": 120,
+      "violationDigest": "3a3811eedb97a55cdb582f56fa62ae88b9b4cd51631eb3370e9145e2a6d98631",
+      "speedup": 68.8
+    },
+    {
+      "mode": "mesh-cold",
+      "prunes": false,
+      "isolates": "Mesh's first-run cache-build tax",
+      "checkMs": {
+        "min": 57111.6,
+        "median": 68806,
+        "mean": 70188,
+        "stddev": 9145.3
+      },
+      "processMs": {
+        "min": 57114,
+        "median": 68808,
+        "mean": 70190.4,
+        "stddev": 9145.4
+      },
+      "candidatePairs": 2996,
+      "graphPrunedPairs": 0,
+      "meshSkippedPairs": 0,
+      "comparisonsRun": 2996,
+      "graphPruningActive": false,
+      "violationCount": 172,
+      "violationDigest": "c7bdc00bad6748d621472e0e854be8c7e59772c9d3fc86b5770f50b81413ed7b",
+      "speedup": 1
+    }
+  ]
+}

@@ -25,6 +25,16 @@ describe("parseArgv", () => {
     const parsed = parseArgv(["run", "--reporter=json"]);
     expect(parsed.flags.reporter).toBe("json");
   });
+
+  it("parses --cgc and --no-cgc as booleans", () => {
+    const parsed = parseArgv(["run", "--cgc", "--no-cgc"]);
+    expect(parsed.flags.cgc).toBe(true);
+    expect(parsed.flags["no-cgc"]).toBe(true);
+  });
+
+  it("rejects unknown non-dotted options", () => {
+    expect(() => parseArgv(["run", "--nope"])).toThrow(/Unknown option/);
+  });
 });
 
 describe("cliToConfigPatch", () => {

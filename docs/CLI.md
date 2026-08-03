@@ -59,11 +59,26 @@ chekr run src/
 | `--steps a,b,c` | `{ stepOrder: [...] }` |
 | `--disable <id>` | `{ disable: [...] }` |
 | `--enable <id>` | `{ enable: [...] }` |
+| `--cgc` | `{ experimental: { codeGraph: { enabled: true } } }` |
+| `--no-cgc` | `{ experimental: { codeGraph: { enabled: false } } }` |
 | `[path]` | `{ scanPath }` |
+
+`--no-cgc` wins when both `--cgc` and `--no-cgc` are passed. Use them to A/B a
+run with and without Code Graph Context.
+
+> **`--cgc` trades recall for speed.** Checks that use the graph to prune their
+> comparison space skip pairs of files the import graph shows as unrelated, and
+> two files can be identical while being graph-unrelated. On the benchmark
+> fixture this makes the duplication check 21.6x faster while reporting 70% of
+> the findings. CGC is off by default for that reason — see
+> `scratch/benchmark_results.md`.
 
 Step filters accept a check ID, bare ID, configured name, or step number. See
 [Per-step configuration](PER_STEP_CONFIGURATION.md) for selector precedence and
 selector-scoped configuration overrides.
+
+A `--<selector>.<KEY>=<value>` override whose selector matches no step aborts the
+run with a config error — it is never silently ignored.
 
 **Exit codes:** `0` pass, `1` fail
 

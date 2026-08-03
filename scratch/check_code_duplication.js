@@ -17,6 +17,7 @@ import { buildIgnoredLines } from "@chekr/cli/utils";
 import { detectComponents } from "../../support/react-loc-counter.js";
 import { compareBlocks, buildTree, serializeBlock, DEFAULT_CONFIG } from "../../support/jsx-dedup.js";
 import { createMeshOptimizer } from "@chekr/cli/mesh";
+import { createGraphPruner } from "@chekr/cli/graph-pruner";
 
 /** Duplication confidence (0–100) above which a pair is reported. */
 export const DUPLICATION_SCORE_THRESHOLD = 75;
@@ -256,6 +257,11 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 	const mesh = createMeshOptimizer(context);
 	mesh.announce();
 
+	// All Code Graph Context IO is resolved here, before any comparison work, so
+	// the batch loops below stay synchronous between `await` points.
+	// NOTE: graph pruning trades recall for speed — see scratch/benchmark_results.md.
+	const pruner = await createGraphPruner(context, files);
+
 	const blocks = [];
 	let parsed = 0;
 	for (const relPath of files) {
@@ -307,8 +313,10 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 			for (let j = i + 1; j < group.length; j++) {
 				const a = group[i], b = group[j];
 				if (a.file === b.file) continue;
-				
+
+				// Mesh first: it also drives its own skippedPairs accounting.
 				if (mesh.skipPair(a.file, b.file)) continue;
+				if (pruner.skipPair(a.file, b.file)) continue;
 
 				const { confidence } = compareComponentPair(a, b);
 				if (confidence > DUPLICATION_SCORE_THRESHOLD) recordPair(a, b, confidence);
@@ -338,6 +346,7 @@ export async function checkCodeDuplicationRepo(scanPath = ".", prefilteredFiles 
 				if (a.signature && b.signature && a.signature === b.signature) continue;
 
 				if (mesh.skipPair(a.file, b.file)) continue;
+				if (pruner.skipPair(a.file, b.file)) continue;
 
 				allTasks.push({ a, b });
 			}
