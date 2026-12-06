@@ -1,38 +1,44 @@
 # @chekr/cli
 
-Terminal command for running project-defined chekr rules. Engine, helpers, and utilities live in `src/lib/` as plain modules — one installable package.
+CHEKR runs user-authored checker modules against user-selected targets and returns grouped, token-efficient feedback.
+
+## Install
 
 ```bash
-npm install -D @chekr/cli
+bun add -D @chekr/cli
 ```
 
-Programmatic API:
+## CLI
+
+```bash
+bunx chekr init
+bunx chekr validate
+bunx chekr run
+```
+
+## Programmatic API
 
 ```js
-import { run } from "@chekr/cli/engine";
+import { run } from "@chekr/cli";
+
+const result = await run({ cwd: process.cwd() });
+console.log(result.passed, result.issues);
 ```
 
-Rule-author utilities:
+Importing the package root has no side effects.
+
+## Checker API
 
 ```js
-import { walkFiles, buildIgnoredLines, createMeshOptimizer } from "@chekr/cli/utils";
+import { defineChecker } from "@chekr/cli/contracts";
+
+export default defineChecker({
+  name: "no-debugger",
+  description: "Reject debugger statements",
+  run({ files }) {
+    return { issues: [] };
+  },
+});
 ```
 
-For O(N²) repo checks, enable `optimize: true` on the step and use mesh in `repoFn`:
-
-```js
-export function checkDuplicationRepo(_scanPath, _files, onProgress, context) {
-  const mesh = createMeshOptimizer(context);
-  mesh.announce();
-
-  const violations = [];
-  for (const pair of allPairs) {
-    if (mesh.skipPair(pair.a.file, pair.b.file)) continue;
-    // compare...
-  }
-
-  return mesh.complete(violations);
-}
-```
-
-If `optimize: true` but you skip `createMeshOptimizer()`, chekr warns that pair skipping is disabled.
+See the repository documentation for configuration, target modes, issue identity, occurrences, grouping, lifecycle hooks, caching, and CLI behavior.

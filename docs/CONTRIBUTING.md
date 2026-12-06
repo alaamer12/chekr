@@ -1,57 +1,131 @@
-# Contributing to chekr
-
-## Repository layout
-
-```
-chekr/
-  packages/
-    helpers/     @chekr/helpers — internal; bundled into CLI
-    utils/       @chekr/utils   — internal; bundled into CLI
-    core/        @chekr/core    — internal; bundled into CLI
-    cli/         @chekr/cli     — published — `chekr` binary
-  types/         @chekr/types   — published — TypeScript + Zod
-  docs/          User + internal documentation
-  examples/      minimal + symphony-rules samples
-```
+# Contributing
 
 ## Setup
 
 ```bash
-git clone https://github.com/alaamer12/chekr.git
-cd chekr
 bun install
 ```
 
-## Scripts
+The repository uses Bun for JavaScript tooling. Do not use npm, npx, yarn, or pnpm for repository commands.
 
-| Command | Description |
-|---------|-------------|
-| `bun run verify` | lint + typecheck + test:all + smoke |
-| `bun run lint` | Biome check on `packages/**` |
-| `bun run lint:fix` | Auto-fix lint issues |
-| `bun run test:all` | All package tests |
-| `bun run smoke` | E2E in `examples/minimal` |
+## Commands
 
-## Rule contract (stable API)
+| Command | Purpose |
+|---|---|
+| `bun run lint` | Run Biome across the repository |
+| `bun run lint:fix` | Apply Biome fixes |
+| `bun run test:all` | Run the CLI Vitest suite |
+| `bun run smoke` | Run the minimal example through the real binary |
+| `bun run verify:pack` | Inspect the Bun package dry-run contents |
+| `bun run verify` | Lint, tests, smoke, and package verification |
 
-Do not break without a major version bump:
+Typecheck is intentionally not part of the default verification path. Run it only when explicitly requested:
 
-- Check: `(source: string, filePath: string, context?) => Violation[]`
-- Fix: `(source, filePath, violations, args?) => string`
-- Filenames: `check_*.js`, `fix_*.js`
-- Export names derived from filename (`check_raw_colors` → `checkRawColors`)
+```bash
+bun run typecheck
+```
 
-## Adding a feature
+## Architecture
 
-1. Read [internal/REQUIREMENTS.md](internal/REQUIREMENTS.md) and [internal/ARCHITECTURE.md](internal/ARCHITECTURE.md)
-2. Implement with tests in the owning package
-3. Update user docs in `docs/CONFIG.md` or `docs/CLI.md` if user-facing
-4. Run `bun run verify`
+Read [internal/ARCHITECTURE.md](internal/ARCHITECTURE.md) before changing core behavior.
 
-## Publishing
+Dependency direction:
 
-See [PUBLISHING.md](PUBLISHING.md).
+```text
+cli -> core -> model
+reporters -> model
+```
 
-## Agent skills (optional)
+Core must not import CLI logging, terminal formatting, `process.stdout`, or reporters.
 
-This repo includes Cursor skills under `.cursor/skills/` (`up-agents`, `quality-gate`, `professional-typing`). Not required for CLI users.
+## Public contracts
+
+The frozen public contract lives in [packages/cli/types/contracts.d.ts](../packages/cli/types/contracts.d.ts).
+
+Changes to these contracts require updating:
+
+- runtime validation in `src/contracts/` and `src/core/config/`;
+- engine and target integration;
+- reporters and CLI;
+- user documentation;
+- contract and integration tests.
+
+No backward-compatibility shims are added. Replace the old behavior directly and update the docs in the same change.
+
+## Checker contract
+
+Checker modules default-export `defineChecker(...)`. See [RULE_AUTHORING.md](RULE_AUTHORING.md).
+
+Important invariants:
+
+- registration key equals checker `name`;
+- targets resolve once into immutable snapshots;
+- checker results contain logical issues and occurrences;
+- groups reference issue IDs and never copy findings;
+- checker errors are distinct from validation failures;
+- cancellation is run-local and cooperative;
+- cache namespaces include checker, params, target, and target fingerprint.
+
+## Testing
+
+Focused test example:
+
+```bash
+bunx vitest run packages/cli/__tests__/model --config packages/cli/vitest.config.js
+```
+
+Test areas:
+
+- authoring helpers and parameter precedence;
+- target modes and Git behavior;
+- issue identity, occurrence deduplication, and suppression;
+- deterministic grouping;
+- run-all, fail-fast, error isolation, and cancellation;
+- checker cache namespace isolation;
+- pure agent and terminal rendering;
+- spawned CLI exit codes and stream purity;
+- the multi-file duplication-checker fixture;
+- minimal example and package contents.
+
+Git-heavy tests create temporary local repositories. They do not use credentials or remote services.
+
+## Documentation
+
+User-facing changes must update:
+
+- `README.md`;
+- `docs/CONFIG.md`;
+- `docs/CLI.md`;
+- `docs/RULE_AUTHORING.md`;
+- `examples/minimal/` when the scaffold or golden path changes.
+
+Internal architecture changes must update `docs/internal/ARCHITECTURE.md` in the same change.
+
+## Subagent work
+
+For large changes:
+
+1. Freeze shared contracts and package boundaries first.
+2. Snapshot the exact base commit and uncommitted shared files.
+3. Assign disjoint owned paths; no two agents write the same file.
+4. Keep manifests, public contracts, architecture, integration, and destructive cutover main-owned.
+5. Run agents in background waves under the harness concurrency cap.
+6. Require exhaustive reports under `.subagents/`.
+7. Integrate in dependency order and inspect actual diffs.
+8. Finish with separate Standards and Spec & Quality review axes.
+
+## Packaging
+
+The installable package is `@chekr/cli`. It contains:
+
+- `src/`;
+- `types/`;
+- `README.md`.
+
+The package root is side-effect free. The executable is `src/bin.js`.
+
+```bash
+bun run verify:pack
+```
+
+The verification fails if legacy `src/lib`, `src/argv`, or the old `src/engine.js` entry is packaged.

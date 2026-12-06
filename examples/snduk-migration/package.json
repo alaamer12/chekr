@@ -1,0 +1,10 @@
+{
+  "name": "snduk-migration-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@chekr/cli": "file:../../packages/cli",
+    "@typescript-eslint/typescript-estree": "8.62.1",
+    "ts-morph": "28.0.0"
+  }
+}

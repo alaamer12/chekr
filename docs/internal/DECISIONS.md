@@ -1,143 +1,97 @@
-# chekr — Design Decisions
+# CHEKR vNext Design Decisions
 
-Key decisions made during design, with rationale. This is the living record of "why" — so future contributors don't re-debate settled questions.
+## DD-01: CHEKR is a runner, not a requirement authority
 
----
+Users own checker scripts, targets, parameters, and validation intent. CHEKR owns configuration, discovery by explicit registration, target resolution, execution, result normalization, grouping, and reporting.
 
-## DD-01: Plain JavaScript rules, no DSL
+No requirement registry, coverage ontology, checker generation, or inferred validation scope is introduced.
 
-**Decision:** Rules are plain JS/TS functions. No custom DSL, no YAML, no JSON schema.
+## DD-02: One installable package
 
-**Rationale:** The target audience is developers who already know JavaScript. A DSL adds a learning curve with no benefit — you can express any rule in 20 lines of plain JS. The simplicity of "it's just a function" is the core value proposition.
+`@chekr/cli` contains the executable, programmatic API, contracts, engine, model, reporters, and declarations.
 
-**Rejected alternatives:**
-- YAML rule definitions — too limited, can't express complex logic
-- ESLint rule format — too much boilerplate, couples to ESLint's release cycle
-- Custom DSL — unnecessary complexity
+Separate core/helpers/utils/types packages would add release overhead without an independently versioned consumer. Internal dependency direction still separates CLI, core, model, and reporters.
 
----
+## DD-03: Helper-based authoring with default exports
 
-## DD-02: String-based rules, not AST-based
+Configuration uses `export default defineConfig(...)`. Checkers use `export default defineChecker(...)`.
 
-**Decision:** Rules operate on source strings (line by line), not AST nodes.
+The helpers validate shape and preserve type inference while returning plain descriptors. Raw descriptor exports are not a second compatibility path.
 
-**Rationale:** The violations chekr catches are pattern-based, not semantic. `"16px"` is always wrong regardless of context. `<Box as="button">` is always wrong regardless of where it appears. String matching is sufficient and 10x simpler to write than AST visitors.
+## DD-04: Explicit registration replaces filename discovery
 
-**Trade-off:** Some rules that require semantic understanding (e.g. "this variable is used as a color") cannot be expressed. That's acceptable — those rules belong in TypeScript's type system, not here.
+Configuration names each checker module and target. Checker registration order is execution order.
 
----
+Implicit `check_*.js` scanning, derived export names, and arity-based hook dispatch are removed.
 
-## DD-03: File naming convention enforced by engine
+## DD-05: Named targets resolve once
 
-**Decision:** Files must be named `check_*.js` and `fix_*.js`. The engine validates this at startup and fails loudly if violated.
+Users declare named targets. CHEKR resolves selected targets once into immutable snapshots and shares them with every checker using that target.
 
-**Rationale:** Convention over configuration. The naming convention makes the codebase self-documenting and enables zero-config discovery. Enforcing it at startup prevents silent failures where a misnamed file is simply ignored.
+Snapshots include path, text, presence/read status, changed flag, and content hash. Deleted and unreadable files remain visible.
 
----
+## DD-06: One checker lifecycle
 
-## DD-04: Function name derived from filename
+A checker has optional `prepare`, required `run`, and optional `dispose`.
 
-**Decision:** The expected function name is derived from the filename. `check_raw_colors.js` must export `checkRawColors`.
+File, repository, and project hook variants are replaced by one run contract. Optimization remains checker-owned.
 
-**Rationale:** Eliminates a class of bugs where the file is named one thing and the function another. Makes the codebase navigable — you can find the function from the filename without reading the file.
+## DD-07: Run all by default
 
-**Implementation:** `check_raw_colors` → strip `check_` prefix → `raw_colors` → camelCase → `rawColors` → prepend `check` → `checkRawColors`.
+Every selected checker runs unless `failFast` is enabled. Fail-fast records later checkers as skipped with a reason.
 
----
+This gives AI agents the complete actionable picture in one pass.
 
-## DD-05: Bail on first failure by default
+## DD-08: Findings and checker errors are distinct
 
-**Decision:** `bail: true` is the default. The engine stops after the first step that produces violations.
+Returned issues mean validation failures. Exceptions and malformed results mean checker errors. Diagnostics represent non-fatal partial-analysis conditions.
 
-**Rationale:** Matches the current Symphony toolkit behavior. In a pipeline context, fixing violations in order makes sense — later checks may produce false positives if earlier violations aren't fixed first. Developers can override with `--no-bail` when they want to see all failures at once.
+Later checkers continue after either failure unless fail-fast is active.
 
----
+## DD-09: Canonical issues contain occurrences
 
-## DD-06: Single file read pass
+A logical issue has one explanation and zero or more occurrences. Occurrences carry location, range, role, function identity, snippet, and metadata.
 
-**Decision:** Each file is read from disk exactly once. The source is passed to all applicable checks in memory.
+There are no raw violation copies under checker or group records.
 
-**Rationale:** I/O is the bottleneck. Reading 1000 files 24 times (once per check) is 24x slower than reading them once. The memory cost of holding all sources in a `Map<path, source>` is acceptable for typical codebases.
+## DD-10: Explicit identity with conservative fallback
 
----
+`checker.name + issueId` is the primary identity. The fallback uses checker, rule, exact trimmed message, fix strategy, and severity.
 
-## DD-07: `--` separator for inner fixer args
+File paths, line numbers, fuzzy messages, and arbitrary metadata never participate in fallback identity.
 
-**Decision:** Use the standard Unix `--` separator to pass arguments to individual fixers.
+## DD-11: Relational suppression is explicit
 
-**Rationale:** `--` is the established convention for "end of tool flags, start of passthrough args". It's familiar to any Unix user, requires no special documentation, and avoids flag namespace collisions between chekr and the fixer.
+Typed same-line directives suppress occurrences by `all`, checker name, or issue ID. Legacy block ranges are unsupported.
 
----
+An issue may set `suppressWhen: "any-occurrence"` when its meaning depends on every location, such as a duplicated function pair.
 
-## DD-08: `@chekr/utils` is zero-dependency
+## DD-12: Checker-scoped cache, no automatic issue replay
 
-**Decision:** `@chekr/utils` has no npm dependencies.
+CHEKR provides a cache namespace based on checker identity/version, resolved parameters, target, and target fingerprint. The checker owns keys and replay decisions.
 
-**Rationale:** Rule authors import from `@chekr/utils`. If utils had dependencies, those would be transitive dependencies of every project using chekr. Keeping utils dependency-free makes the install footprint minimal and avoids version conflicts.
+The engine does not automatically cache or replay issues.
 
----
+## DD-13: Deterministic automatic grouping
 
-## DD-09: Not a replacement for ESLint
+Automatic grouping scores checker, identity namespace, rule, fix strategy, file overlap, severity, occurrence volume, and distribution. Fixed weights, strongest-first merges, and lexical tie-breaks keep it deterministic.
 
-**Decision:** chekr explicitly does not replace ESLint. It is a complementary pipeline step.
+Explicit grouping overrides remain available. Groups contain issue IDs only.
 
-**Rationale:** ESLint is excellent at what it does — syntax, style, common JS/TS patterns. chekr is for a different class of violations: design system contract enforcement, AI output alignment. Trying to do both in one tool would make both worse.
+## DD-14: Agent JSON and terminal share one result
 
-The positioning is: ESLint catches code quality issues, chekr catches design contract violations. They run at different points in the pipeline and serve different purposes.
+Agent JSON is compact single-line stdout and the non-TTY default. Terminal output is the TTY default.
 
----
+Renderers are pure. The CLI owns stream selection, TTY color, progress, errors, report files, and exit codes.
 
-## DD-10: Ignore blocks use a keyword, not line numbers
+## DD-15: Run-local cancellation
 
-**Decision:** Ignore blocks use `@chekr-ignore-start` / `@chekr-ignore-end` keywords, not `// chekr-disable-next-line` or line number ranges.
+Each run owns an `AbortController`. Checkers poll the signal cooperatively. Prepared state is disposed in `finally`.
 
-**Rationale:** Block-based ignores are more robust to line number changes (refactoring, insertions). The start/end pattern is explicit about what's being ignored and why (the comment between the markers explains the reason). Single-line disables encourage lazy suppression without explanation.
+Process-global cancellation and progress flags are removed.
 
----
+## DD-16: No backward compatibility
 
-## DD-11: Working directory is `.chekr/`
+Legacy config, rule hooks, result arrays, package exports, commands, docs, and fixtures are replaced rather than shimmed.
 
-**Decision:** The default working directory for checks and fixes is `.chekr/checks/` and `.chekr/fixes/`. This replaces the previous default of `./checks/` and `./fixes/`.
-
-**Rationale:** A dotfolder keeps the project root clean and signals that this is tooling configuration, not source code. It follows the established convention of `.github/`, `.husky/`, `.vscode/` — tooling lives in dotfolders. The `.chekr/` name is unambiguous and directly tied to the tool name.
-
-**Structure:**
-```
-.chekr/
-  checks/
-    check_raw_colors.js
-    check_raw_sizes.js
-  fixes/
-    fix_raw_sizes.js
-  chekr.config.js       ← optional, can also live at project root
-```
-
-**Override:** The `checksDir` and `fixesDir` config options still work. Teams that prefer a different location can set them explicitly.
-
----
-
-## DD-12: JS/TS only in v1.x
-
-**Decision:** v1.x supports only JavaScript and TypeScript rule files and source files.
-
-**Rationale:** The initial use case is AI-generated frontend code (React/TypeScript). Supporting other languages requires either a language-specific parser or a different architecture (see DD-13 in FUTURE.md). Shipping a focused, well-tested JS/TS tool is better than shipping a half-working multi-language tool.
-
-**Future:** See `FUTURE.md` — multi-language support via independent binary is planned for v3.x (F-01).
-
----
-
-## DD-13: Exactly one check/fix function per file
-
-**Decision:** Each check file exports exactly one function starting with `check`. Each fix file exports exactly one function starting with `fix`. The engine rejects files with zero or more than one such function.
-
-**Rationale:** "At least one" creates ambiguity — if a file exports `checkFoo` and `checkBar`, the engine doesn't know which one is the rule entry point, which one is a helper, or what order to run them in. "Exactly one" eliminates this ambiguity entirely. The engine always knows which function to call, and the rule author always knows what the engine will call.
-
-Helper functions are still allowed — they just must not start with `check` or `fix`. This is a natural convention: public API starts with the prefix, private helpers don't.
-
-**Error messages are explicit:**
-```
-❌ .chekr/checks/check_ambiguous.js — exports 2 functions starting with "check": checkFoo, checkBar
-   Each check file must export exactly one check function.
-```
-
-**If you need multiple related checks:** put them in separate files. One file, one rule, one responsibility.
+Initial vNext excludes fix, marketplace, analysis history, built-in graph indexing, and watch mode. They may return later only on top of the new contracts.

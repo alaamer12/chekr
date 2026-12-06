@@ -1,7 +1,7 @@
 {
   "name": "@chekr/cli",
   "version": "0.4.0",
-  "description": "Command-line interface for chekr — run project rules from the terminal",
+  "description": "Run user-authored checker modules and produce grouped agent or terminal feedback",
   "license": "MIT",
   "type": "module",
   "author": "chekr contributors",
@@ -29,20 +29,27 @@
     "access": "public"
   },
   "bin": {
-    "chekr": "src/index.js"
+    "chekr": "src/bin.js"
   },
   "main": "./src/index.js",
+  "types": "./types/contracts.d.ts",
   "exports": {
-    ".": "./src/index.js",
-    "./engine": "./src/engine.js",
-    "./utils": "./src/lib/utils/index.js",
-    "./mesh": "./src/lib/utils/mesh-optimizer.js",
-    "./graph-pruner": "./src/lib/utils/graph-pruner.js",
-    "./helpers": "./src/lib/helpers/index.js",
-    "./runner": "./src/lib/core/runner.js"
+    ".": {
+      "types": "./types/contracts.d.ts",
+      "import": "./src/index.js"
+    },
+    "./contracts": {
+      "types": "./types/contracts.d.ts",
+      "import": "./src/contracts/index.js"
+    },
+    "./reporters": {
+      "types": "./types/contracts.d.ts",
+      "import": "./src/reporters/index.js"
+    }
   },
   "files": [
     "src",
+    "types",
     "README.md"
   ],
   "scripts": {
@@ -51,10 +58,8 @@
   },
   "dependencies": {
     "@babel/parser": "^7.28.0",
+    "@typescript-eslint/typescript-estree": "8.62.1",
     "ignore": "^7.0.3",
-    "simple-git": "^3.27.0"
-  },
-  "optionalDependencies": {
-    "@ladybugdb/core": "^0.18.0"
+    "ts-morph": "28.0.0"
   }
 }

@@ -1,0 +1,1 @@
+PASSED  chekr: 1 checker, 0 issues, 0 occurrences, 0 affected files, 0 errors

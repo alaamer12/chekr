@@ -1,142 +1,210 @@
-# chekr — Configuration Reference (v2)
+# Configuration
 
-Config is **`chekr.config.js` only** (no JSON). Types: `npm install -D @chekr/types` or copy `types/chekr.config.d.ts`.
+CHEKR configuration is code-first JavaScript. The file default-exports `defineConfig(...)`.
 
----
-
-## Resolution layers
-
-```
-ENGINE_DEFAULTS  →  chekr.config.js  →  CLI flags
-```
-
-CLI always wins. Per-step config merges global + `steps[].*` + CLI step filters.
-
----
-
-## Example
+## Minimal configuration
 
 ```js
-// chekr.config.js
-/** @type {import('chekr').ChekrConfig} */
-export default {
-  checksDir: "./.chekr/checks",
-  fixesDir: "./.chekr/fixes",
-  include: ["**/*.{ts,tsx,js,jsx}"],
-  exclude: ["**/*.stories.*", "**/*.test.*"],
-  gitignore: ".gitignore",   // null to disable
-  scanPath: ".",
-  bail: true,
-  parallel: true,
-  concurrency: 4,
-  ignoreMarker: "@chekr-ignore",
-  reporter: "default",
-  reportFile: null,
-  verbose: false,
-  cache: true,
-  cacheDir: ".chekr-cache",
-  cgc: {
-    persistDir: ".chekr-graph",
-    autoIndex: true,
-    staleThresholdMs: 7 * 24 * 60 * 60 * 1000, // 7 days
+import { defineConfig } from "@chekr/cli";
+
+export default defineConfig({
+  targets: {
+    source: {
+      root: ".",
+      include: ["src/**/*.{js,jsx,ts,tsx}"],
+    },
   },
-  steps: [
-    {
-      id: "check_raw_colors",
-      step: 1,
-      description: "No raw color strings",
-      include: ["src/**/*.{tsx,ts}"],
-      enabled: true,
+  checkers: {
+    "no-debugger": {
+      module: "./.chekr/checks/no-debugger.js",
+      target: "source",
     },
-    {
-      id: "check_architecture",
-      subCheckers: [{ id: "check_import_boundaries" }],
-      parallel_family: true,
-    },
-  ],
-};
+  },
+});
 ```
 
----
+`targets` and `checkers` are required. A missing default `chekr.config.js` produces an empty no-op configuration. An explicitly requested missing or invalid config is an error.
 
-## Options
+## Targets
 
-| Field | Default | Description |
-|-------|---------|-------------|
-| `checksDir` | `./.chekr/checks` | Directory of `check_*.js` rules |
-| `fixesDir` | `./.chekr/fixes` | Directory of `fix_*.js` fixers |
-| `include` | `**/*.{js,jsx,ts,tsx}` | Glob include patterns |
-| `exclude` | `[]` | Glob exclude patterns |
-| `gitignore` | `null` | Path to ignore file, or `null` |
-| `scanPath` | `.` | Root path to scan |
-| `scanMode` | `full` | Scan mode: `full`, `changed`, or `staged` |
-| `bail` | `true` | Stop after first failing step |
-| `parallel` | `true` | Parallel file processing |
-| `concurrency` | `4` | Max parallel workers |
-| `subCheckers` | `[]` | Nested check family definitions |
-| `parallel_family` | `false` | Run sub-checkers in parallel |
-| `marketplace` | `null` | Marketplace settings (`{ repository, branch }`) |
-| `analysis` | `{}` | Data retention and aggregate settings |
-| `ignoreMarker` | `@chekr-ignore` | Source ignore marker; typed inline selectors are preferred and block markers are [DEPRECATED] |
-| `reporter` | `default` | `default`, `json`, or `compact` |
-| `reportFile` | `null` | Optional report output path |
-| `verbose` | `false` | Verbose reporting |
-| `cache` | `true` | Enable result cache |
-| `cacheDir` | `.chekr-cache` | Cache directory |
-| `cgc` | `null` | Code Graph Context settings (see below) |
-| `steps` | auto-discover | Ordered step list with per-step overrides |
+```ts
+interface TargetDefinition {
+  root?: string;
+  mode?: "full" | "changed" | "staged";
+  include?: string[];
+  exclude?: string[];
+  gitignore?: boolean | string;
+}
+```
 
----
+| Field | Default | Meaning |
+|---|---|---|
+| `root` | `.` | Target root, resolved from the project working directory |
+| `mode` | `full` | Selection mode |
+| `include` | all files | Glob patterns; `*`, `**`, `?`, and `{a,b}` are supported |
+| `exclude` | `[]` | Glob patterns applied after inclusion |
+| `gitignore` | disabled | `true` reads `<root>/.gitignore`; a string reads a custom root-relative file |
 
-## Code Graph Context (cgc)
+Paths in snapshots are relative to the target root, normalized to POSIX separators, sorted, and deduplicated.
 
-CGC enables relationship analysis by building a persistent graph of your codebase.
+### Modes
 
-| Field | Default | Description |
-|-------|---------|-------------|
-| `persistDir` | `.chekr-graph` | Directory where the graph database is stored |
-| `autoIndex` | `false` | If `true`, runs indexing automatically during `chekr run` |
-| `staleThresholdMs` | `604800000` | Max age (7 days) before the index is considered stale and rebuilt |
-| `include` | global `include` | Override patterns for files to be indexed |
-| `exclude` | global `exclude` | Override patterns for files to be excluded from indexing |
+- `full`: walks the filesystem and applies include/exclude/gitignore.
+- `changed`: unions unstaged tracked changes, staged tracked changes, and untracked non-ignored files.
+- `staged`: uses only the cached Git diff.
 
----
+Deleted paths remain in the snapshot with `status: "deleted"` and `text: null`. Unreadable paths use `status: "unreadable"`.
 
-## Ignore directive migration
+Git modes throw outside a Git work tree. Git commands run without a shell.
 
-Use `// @chekr-ignore <selector>` (or the equivalent JSX/block comment form) on the violating line. Selectors are step IDs, positive step numbers, `all`, or space/comma-separated combinations. [DEPRECATED] Legacy `-start`/`-end` blocks remain functional during migration but emit deprecation diagnostics.
+## Checker registration
 
----
+```ts
+interface CheckerRegistration {
+  module: string;
+  target: string;
+  params?: Record<string, unknown>;
+}
+```
 
-## Per-step overrides
+- `module` is an explicit path to a JavaScript file or directory module containing `index.js`.
+- `target` must name a declared target.
+- The registration key must match the checker descriptor's `name`.
+- Registration order is execution order.
 
-Each `steps[]` entry may override: `include`, `exclude`, `gitignore`, `extensions`, `scope`, `ignoreMarker`, `bail`, `concurrency`, `enabled`, `options`, `config`, `name`, `description`, and `subCheckers`.
+There is no implicit directory discovery.
 
-| Field | Description |
-|-------|-------------|
-| `extensions` | File extensions to include (e.g. `['.tsx']`) |
-| `scope` | Path prefixes to limit file scope |
-| `options` | Record of arbitrary check options |
-| `config` | Rule-declared configurable constants |
+## Parameters
 
-Step `id` must match the check filename: `check_raw_colors.js` → `id: "check_raw_colors"`.
+A checker declares its accepted parameters:
 
----
+```js
+parameters: {
+  mode: {
+    type: "string",
+    default: "token",
+    description: "How raw colors should be reported",
+    validate(value) {
+      if (!["token", "off"].includes(value)) throw new Error("Invalid mode");
+    },
+  },
+}
+```
 
-## gitignore
+Supported types:
 
-When set (e.g. `".gitignore"`), candidate files are filtered using the [`ignore`](https://www.npmjs.com/package/ignore) package — same semantics as Git.
+- `string`
+- `number` — finite numbers only
+- `boolean`
+- `json` — acyclic JSON values only
 
-CLI: `--gitignore <path>` or `--no-gitignore`.
+Unknown parameter keys are errors. Defaults are deep-cloned for JSON values. Custom validators run once against the final resolved value.
 
----
+Precedence:
 
-## Zero-config
+```text
+checker default
+  -> registration params
+  -> profile params
+  -> invocation params
+  -> CLI/programmatic params
+```
 
-Drop `check_*.js` files in `.chekr/checks/` and run:
+CLI values use declared types for coercion:
 
 ```bash
-chekr run
+chekr run --param no-raw-colors.mode=token
+chekr run --param duplication.threshold=0.85
+chekr run --param review.enabled=true
+chekr run --param review.options='{"strict":true}'
 ```
 
-No config file required.
+## Profiles
+
+Profiles hold reusable execution and output settings:
+
+```js
+profiles: {
+  review: {
+    failFast: false,
+    grouping: "auto",
+    format: "terminal",
+    params: {
+      "no-raw-colors": { message: "Use a semantic token" },
+    },
+  },
+}
+```
+
+Fields:
+
+- `failFast`: stop after the first failed or errored checker.
+- `grouping`: automatic, disabled, or an explicit grouping dimension.
+- `format`: `agent` or `terminal`.
+- `params`: checker-name-to-parameter overrides.
+
+## Invocations
+
+Invocations select checkers, target modes, a profile, and parameter overrides:
+
+```js
+invocations: {
+  review: {
+    profile: "review",
+    checkers: ["no-raw-colors", "no-debugger"],
+    targets: { source: "changed" },
+    params: {
+      "no-raw-colors": { message: "Use a token before commit" },
+    },
+  },
+}
+```
+
+Run an invocation by name:
+
+```bash
+chekr run review
+```
+
+Without an invocation, every registered checker runs in declaration order. An explicit empty checker selection is a successful no-op.
+
+## Grouping
+
+```ts
+type GroupingConfig =
+  | "auto"
+  | "none"
+  | { by: "rule" | "fixStrategy" | "checker" | "severity" };
+```
+
+Automatic grouping is deterministic. It evaluates shared checker/rule/fix strategy, file overlap, severity compatibility, and occurrence volume. Groups contain issue IDs only.
+
+## Run options
+
+Programmatic options override config values:
+
+```js
+await run({
+  cwd: process.cwd(),
+  invocation: "review",
+  checkers: ["no-debugger"],
+  targets: { source: "staged" },
+  params: { "no-debugger": { message: "Remove debugger" } },
+  failFast: true,
+  grouping: { by: "rule" },
+  format: "agent",
+});
+```
+
+## Validation rules
+
+CHEKR rejects:
+
+- unknown config fields;
+- unknown target/checker/profile/invocation references;
+- duplicate checker names in an invocation selection;
+- invalid target modes;
+- invalid grouping or output formats;
+- registration/module name mismatches;
+- unknown checker parameters;
+- malformed checker descriptors and results.

@@ -1,342 +1,423 @@
-# chekr — Architecture
+# CHEKR vNext Architecture
 
-**Version:** 1.0  
-**Status:** Draft
+**Status:** Implemented contract baseline for the vNext redesign
 
----
+**Runtime:** Node.js 18+ ESM
 
-## 1. Package Structure
+**Package:** `@chekr/cli`
 
-```
-@chekr/core     ← engine (no CLI, no I/O assumptions)
-@chekr/cli      ← CLI wrapper, process.exit, stdout/stderr
-@chekr/utils    ← utilities for rule authors
-```
+## 1. Product boundary
 
-Separation rationale: `@chekr/core` can be embedded in editors, CI systems, or other tools without pulling in CLI dependencies. `@chekr/cli` is the thin shell that wires core to a terminal.
+CHEKR is a runner process for checker modules supplied by the user.
 
----
+The user owns:
 
-## 2. Core Engine — Data Flow
+- which checker modules exist;
+- which targets those checkers run against;
+- checker parameters and reusable invocation profiles;
+- validation intent and remediation logic inside each checker.
 
-```
-chekr run
-  │
-  ├─ 1. Load config (chekr.config.js or defaults)
-  │
-  ├─ 2. Discover + validate rule files
-  │       .chekr/checks/check_*.js → load + validate exports
-  │       .chekr/fixes/fix_*.js    → load + validate exports (if --fix)
-  │
-  ├─ 3. Resolve file list
-  │       --changed  → git diff --name-only HEAD
-  │       --staged   → git diff --name-only --cached
-  │       default    → walkFiles(include, exclude)
-  │
-  ├─ 4. Read all files into memory (single I/O pass)
-  │       Map<filePath, source>
-  │
-  ├─ 5. Execute checks (parallel across files, sequential across steps)
-  │       For each step:
-  │         Promise.all(files.map(f => check(source, path)))
-  │         Collect violations
-  │         If bail && violations.length > 0 → stop
-  │
-  ├─ 6. Report results
-  │       default | json | compact reporter
-  │
-  └─ 7. Exit 0 (pass) or 1 (fail)
-```
+CHEKR owns:
 
----
+- loading and validating configuration;
+- importing and validating checker descriptors;
+- resolving named targets once into immutable file snapshots;
+- executing selected checkers in declaration order;
+- isolating checker failures;
+- normalizing findings into logical issues and occurrences;
+- applying typed inline suppression;
+- grouping issues for useful consumption;
+- rendering compact agent JSON and a human terminal view.
 
-## 3. Module Breakdown
+CHEKR does not generate checkers, infer requirements, maintain a requirement registry, or prove that a task's requirements are complete.
 
-### `@chekr/core`
+## 2. Package and dependency boundaries
 
-```
-src/
-  engine.js          ← orchestrates the full run
-  loader.js          ← discovers and validates rule files
-  scanner.js         ← resolves file list (full / git-diff / staged)
-  runner.js          ← executes checks with parallelism + bail logic
-  cache.js           ← file-level result caching
-  reporter.js        ← formats and outputs results
-  types.js           ← shared type definitions (JSDoc or .d.ts)
-  graph/             ← code graph context (CGC) engine
-    engine.js        ← native DB interface
-    indexer.js       ← symbol extraction
-    index.js         ← high-level orchestrator
-  index.js           ← public API
+The installable package remains `@chekr/cli`. There is one release unit and no independently versioned core, helpers, or types package.
+
+```text
+packages/cli/
+  src/
+    bin.js
+    index.js
+    contracts/
+    core/
+      config/
+      checkers/
+      targets/
+      cache/
+      engine.js
+      execute.js
+    model/
+    reporters/
+    cli/
+    commands/
+  types/
+    contracts.d.ts
 ```
 
-### `@chekr/cli`
+Dependency direction:
 
-```
-src/
-  cli.js             ← argument parsing, command dispatch
-  commands/
-    run.js
-    fix.js
-    watch.js
-    init.js
-    list.js
-    validate.js
+```text
+cli -> core -> model
+reporters -> model
+contracts -> model types only
 ```
 
-### `@chekr/utils`
+Core does not import CLI logging, terminal formatting, `process.stdout`, or reporters. The CLI owns streams, signals, exit codes, and report-file writes.
 
-```
-src/
-  file-walker.js     ← walkFiles()
-  ignore-handler.js  ← buildIgnoredLines()
-  colors.js          ← terminal color helpers
-  index.js
-```
+Public exports:
 
----
+- `@chekr/cli`: `defineConfig`, `defineChecker`, and `run`.
+- `@chekr/cli/contracts`: checker authoring helper plus public contracts.
+- `@chekr/cli/reporters`: pure agent and terminal formatting functions.
 
-## 4. Rule Loading — `loader.js`
+Importing the package root has no side effects. The executable is `src/bin.js`.
+
+## 3. Authoring API
+
+### 3.1 Configuration
+
+Configuration default-exports `defineConfig(...)`.
 
 ```js
-// Discovery
-const files = glob('check_*.js', { cwd: config.checksDir })
-// config.checksDir defaults to '.chekr/checks'
+import { defineConfig } from "@chekr/cli";
 
-// Validation per file
-for (const file of files) {
-  const mod = await import(file)
-  const checkFns = Object.entries(mod)
-    .filter(([name, fn]) => name.startsWith('check') && typeof fn === 'function')
+export default defineConfig({
+  targets: {
+    source: {
+      root: ".",
+      mode: "full",
+      include: ["src/**/*.{js,jsx,ts,tsx}"],
+      exclude: ["node_modules/**", "dist/**"],
+      gitignore: true,
+    },
+  },
+  checkers: {
+    "no-raw-colors": {
+      module: "./.chekr/checks/no-raw-colors.js",
+      target: "source",
+      params: { message: "Use a design token" },
+    },
+  },
+  profiles: {
+    review: { failFast: false, grouping: "auto" },
+  },
+  invocations: {
+    review: {
+      profile: "review",
+      targets: { source: "changed" },
+    },
+  },
+});
+```
 
-  if (checkFns.length === 0) {
-    throw new LoadError(file, `No exported function starting with "check" found.
-Expected: export function checkXxx(source, filePath) { ... }`)
-  }
+`defineConfig` validates shape and returns the original plain descriptor. It does not register global state.
 
-  if (checkFns.length > 1) {
-    throw new LoadError(file, `Multiple exported functions starting with "check" found: ${checkFns.map(([n]) => n).join(', ')}.
-Each check file must export exactly one check function.
-Expected: export function checkXxx(source, filePath) { ... }`)
-  }
+Parameter precedence:
 
-  // Derive step id from filename
-  // .chekr/checks/check_raw_colors.js → 'check_raw_colors'
-  const id = path.basename(file, '.js')
-  const [[, fn]] = checkFns
+```text
+checker default
+  -> registration params
+  -> profile params
+  -> invocation params
+  -> CLI/programmatic overrides
+```
 
-  rules.push({ id, file, fn })
+Unknown checkers, targets, profiles, invocations, and parameters are errors.
+
+### 3.2 Checker modules
+
+A checker default-exports `defineChecker(...)`. A module may be one file or a directory module with sibling helpers.
+
+```js
+import { defineChecker } from "@chekr/cli/contracts";
+
+export default defineChecker({
+  name: "no-raw-colors",
+  description: "Reject raw color literals",
+  parameters: {
+    message: { type: "string", default: "Use a design token" },
+  },
+  run({ files, params, signal, progress }) {
+    const issues = [];
+
+    for (const file of files) {
+      if (file.status !== "present") continue;
+      signal.throwIfAborted();
+
+      file.text.split("\n").forEach((line, index) => {
+        if (!/#[0-9a-fA-F]{6}\b/.test(line)) return;
+
+        issues.push({
+          issueId: "raw-color",
+          rule: "raw-color",
+          message: params.message,
+          severity: "error",
+          fixStrategy: "use-design-token",
+          occurrences: [{ file: file.path, line: index + 1 }],
+        });
+      });
+
+      progress({ phase: "scan", completed: 1, total: files.length });
+    }
+
+    return { issues };
+  },
+});
+```
+
+Contract:
+
+- `name` is canonical and unique within a run.
+- `parameters` declares accepted keys, primitive/JSON types, defaults, descriptions, and optional custom validators.
+- `prepare` may build checker-owned optimization state.
+- `run` receives shared targets, resolved parameters, prepared state, an `AbortSignal`, phased progress, and a checker-scoped cache.
+- `run` returns `{ issues, diagnostics?, stats? }`.
+- `dispose` releases prepared state in `finally`.
+- Returned issues are validation failures. Exceptions and malformed results are checker errors.
+- Diagnostics carry non-fatal conditions such as parser fallback, unreadable files, or truncated results.
+
+There is no filename discovery, derived export naming, arity dispatch, `context.report`, or file/repo/project hook split.
+
+## 4. Target resolution
+
+Users declare named targets. CHEKR resolves each selected target once.
+
+A file snapshot contains:
+
+```ts
+{
+  path: string;
+  text: string | null;
+  status: "present" | "deleted" | "unreadable";
+  changed: boolean;
+  contentHash: string | null;
 }
 ```
 
----
+Rules:
 
-## 5. Execution Model — `runner.js`
+- Paths are root-relative, normalized, sorted, and deduplicated.
+- Existing files are read once into immutable snapshots.
+- Deleted files remain visible with `text: null`.
+- Unreadable files remain visible with an explicit status.
+- `full` applies include/exclude/gitignore selection.
+- `changed` includes staged and unstaged tracked changes against `HEAD`, plus untracked files.
+- `staged` includes only the cached diff.
+- Git modes outside a repository fail explicitly.
+- Checkers sharing a target receive the same snapshot and do not rescan it.
 
-### Step ordering
+Git commands use fixed argument arrays through `execFile` without a shell.
 
+## 5. Execution lifecycle
+
+```text
+load config
+  -> select invocation
+  -> import and validate checkers
+  -> resolve parameters
+  -> resolve selected targets once
+  -> compile ordered run plan
+  -> execute checkers sequentially
+  -> normalize and suppress findings
+  -> aggregate logical issues
+  -> derive counts
+  -> group issues
+  -> return canonical result
+  -> render outside core
 ```
-If config.steps defined:
-  Run in config.steps order
-Else:
-  Run in alphabetical order by filename
-```
 
-### Parallelism within a step
+Execution defaults:
 
-Each step runs its check function against all files in parallel:
+- Every selected checker runs.
+- `failFast` stops after the first failed or errored checker.
+- Fail-fast records later checkers as skipped with a reason.
+- Checker exceptions are isolated; later checkers continue unless fail-fast is active.
+- Cancellation uses a run-local `AbortController`; prepared state is disposed in `finally`.
+- No selected checkers is a successful explicit no-op.
+- A selected checker with an empty target still runs.
 
-```js
-async function runStep(rule, fileMap, config) {
-  const entries = [...fileMap.entries()]
+Exit codes:
 
-  // Chunk into batches of config.concurrency
-  const batches = chunk(entries, config.concurrency)
-  const violations = []
+- `0`: pass or no-op.
+- `1`: findings or checker errors.
+- `2`: configuration, target, or module-load errors.
+- `130`: cancelled.
 
-  for (const batch of batches) {
-    const results = await Promise.all(
-      batch.map(([filePath, source]) => {
-        // Check cache first
-        const cached = cache.get(filePath, rule.id)
-        if (cached) return cached
+## 6. Canonical result model
 
-        // Run check — never throws (wrapped)
-        return safeRun(rule.fn, source, filePath)
-          .then(v => { cache.set(filePath, rule.id, v); return v })
-      })
-    )
-    violations.push(...results.flat())
-  }
+### 6.1 Issues and occurrences
 
-  return violations
+A logical issue contains one explanation and zero or more occurrences.
+
+```ts
+{
+  id: string;
+  checker: string;
+  issueId?: string;
+  rule: string;
+  message: string;
+  severity: "info" | "warning" | "error";
+  fixStrategy?: string;
+  suppressWhen?: "any-occurrence";
+  occurrences: Occurrence[];
+  metadata?: Record<string, unknown>;
 }
 ```
 
-### Bail logic
+An occurrence may contain file, line, column, end range, role, function name, snippet, and checker-specific metadata.
 
-```js
-for (const step of orderedSteps) {
-  const violations = await runStep(step, fileMap, config)
+Identity precedence:
 
-  if (violations.length > 0) {
-    report.addFailure(step, violations)
-    if (config.bail) break   // stop here, don't run remaining steps
-  } else {
-    report.addPass(step)
-  }
+1. `checker.name + issueId`.
+2. `checker.name + rule + exact trimmed message + fixStrategy + severity`.
+3. Deterministic hash of the fallback tuple.
+
+Fallback identity never uses file paths, line numbers, fuzzy matching, or arbitrary metadata. Explicit IDs may encode checker-domain identity such as an unordered function pair.
+
+Occurrences are deduplicated by their complete normalized tuple. Counts are derived only from canonical issues:
+
+- logical issue count;
+- occurrence count;
+- distinct affected-file count;
+- per-checker issue references.
+
+### 6.2 Suppression
+
+Typed inline directives are applied after normalization and before aggregation.
+
+Default behavior removes suppressed occurrences and keeps an issue while any active occurrence remains. A relational issue can set `suppressWhen: "any-occurrence"` so ignoring either side suppresses the whole relationship.
+
+Suppressed issue and occurrence counts are reported separately. Legacy block-ignore compatibility is not part of vNext.
+
+### 6.3 Checker-scoped cache
+
+CHEKR does not automatically cache or replay issues.
+
+A checker may use:
+
+```ts
+cache.get(key): Promise<unknown | undefined>;
+cache.set(key, value): Promise<void>;
+```
+
+CHEKR owns the namespace identity: checker identity/version, resolved parameters, target, and target fingerprint. The checker owns keys, replay rules, and invalidation logic.
+
+## 7. Grouping
+
+Logical issue aggregation and presentation grouping are separate stages.
+
+Automatic grouping evaluates:
+
+- shared checker or identity namespace;
+- shared rule;
+- shared fix strategy;
+- affected-file overlap;
+- severity compatibility;
+- occurrence volume and distribution.
+
+The algorithm uses fixed transparent weights, strongest-first merges, cluster recomputation, lexical tie-breaking, and severity conflict checks. It is deterministic and testable.
+
+Explicit overrides:
+
+```ts
+grouping: "auto" | "none" | {
+  by: "rule" | "fixStrategy" | "checker" | "severity"
 }
 ```
 
----
+Groups contain issue IDs, never copied issue objects.
 
-## 6. Caching — `cache.js`
+## 8. Reporting
 
-Cache key: `sha256(fileContent) + sha256(ruleFnSource) + chekrVersion`
+### 8.1 Agent JSON
 
-```
-.chekr-cache/
-  <sha256-of-key>.json    ← { violations: Violation[], timestamp: number }
-```
+Agent JSON is compact single-line stdout and the default for non-TTY stdout.
 
-Cache is read before running a check and written after. If the key matches, the stored violations are returned directly — the check function is never called.
+The payload contains:
 
-Cache invalidation is automatic — any change to file content or rule source produces a different key.
+- schema version, status, and pass flag;
+- summary counts;
+- checker statuses and issue references;
+- canonical issues with occurrences;
+- group definitions and issue references;
+- checker errors and diagnostics.
 
----
+There are no raw violation copies under checker or group records.
 
-## 7. Git Integration — `scanner.js`
+### 8.2 Terminal
 
-```js
-async function getChangedFiles(mode) {
-  try {
-    const cmd = mode === 'staged'
-      ? 'git diff --name-only --cached'
-      : 'git diff --name-only HEAD'
+The terminal renderer consumes the same canonical result:
 
-    const output = execSync(cmd, { encoding: 'utf8' })
-    return output.trim().split('\n').filter(Boolean)
-  } catch {
-    // Not a git repo or git not available
-    warn('Not a git repository — falling back to full scan')
-    return null  // caller falls back to walkFiles
-  }
-}
-```
+- summary first;
+- grouped issue headings;
+- primary locations and snippets;
+- fix-strategy hints;
+- progressive disclosure for additional occurrences;
+- separate error and skipped sections;
+- TTY-only color and deterministic ordering.
 
----
+Progress writes to stderr only when enabled. Agent stdout is never polluted by progress or human formatting.
 
-## 8. CLI Argument Passing — `--` Separator
+## 9. CLI
 
-The `--` separator passes inner arguments to the fixer being invoked:
+Commands:
 
-```
-chekr fix -- --dry-run --verbose
-chekr fix fix_raw_sizes -- --only-jsx --path src/
-```
+- `run`: execute the selected invocation or all registered checkers.
+- `list`: inspect registered checkers and parameters.
+- `validate`: validate config and checker descriptors without running checks.
+- `init`: scaffold a minimal config and checker module.
 
-Parsing:
+Explicit overrides include:
 
-```js
-const separatorIdx = process.argv.indexOf('--')
-const chekrArgs = separatorIdx === -1
-  ? process.argv.slice(2)
-  : process.argv.slice(2, separatorIdx)
+- `--param checker.name=value`;
+- `--path`;
+- `--changed`;
+- `--staged`;
+- `--fail-fast`;
+- `--group-by`;
+- `--format agent|terminal`.
 
-const innerArgs = separatorIdx === -1
-  ? []
-  : process.argv.slice(separatorIdx + 1)
+`fix`, marketplace, analysis history, built-in graph indexing, and watch mode are outside initial vNext.
 
-// innerArgs are passed to the fix function as the 4th argument
-fixFn(source, filePath, violations, innerArgs)
-```
+## 10. Error and cancellation model
 
-Fix function signature with inner args:
+- Configuration and module-load errors stop before execution.
+- Checker exceptions become structured checker errors.
+- Malformed checker results become checker errors.
+- Diagnostics never silently change pass/fail status.
+- Cancellation stops before the next checker and aborts cooperative checker work through `AbortSignal`.
+- `dispose` always runs for prepared checker state.
 
-```js
-export function fixRawSizes(source, filePath, violations, args = []) {
-  const dryRun = args.includes('--dry-run')
-  // ...
-}
-```
+## 11. Breaking changes
 
----
+- Explicit registration replaces `check_*.js` discovery.
+- `defineConfig` and `defineChecker` are the only authoring style.
+- The previous configuration, invocation, and parameter model is removed.
+- Checker modules use one descriptor and one `run` function.
+- Results use issues and occurrences instead of flat violations and step arrays.
+- Package root import is side-effect free.
+- Public subpath exports are limited to the package root, contracts, and reporters.
+- The separate types workspace is removed.
+- Built-in fix, marketplace, analysis, graph indexing, and watch surfaces are removed from initial vNext.
+- Legacy docs, fixtures, and dogfood checks are replaced rather than preserved as compatibility examples.
 
-## 9. Watch Mode — `watch.js`
+## 12. Verification model
 
-```
-chekr watch
-  │
-  ├─ Initial full run
-  │
-  └─ fs.watch on .chekr/checks/ + include patterns
-       On file change:
-         Re-read changed file
-         Run all checks against that file only
-         Re-print results for that file
-         (does not re-run unchanged files)
-```
+Verification covers:
 
-Watch mode never exits. Ctrl+C to stop.
+- authoring-helper validation and type inference;
+- config and parameter precedence;
+- target modes, hashes, deleted/unreadable files, and one-read snapshots;
+- run-all, fail-fast, exception isolation, cancellation, and disposal;
+- explicit/fallback issue identity and pair-scoped occurrences;
+- relational suppression and count invariants;
+- deterministic grouping and every explicit override;
+- agent JSON purity and terminal rendering over the same model;
+- checker-cache namespace isolation and checker-owned replay;
+- a real multi-file duplication-checker fixture;
+- packaging contents and public exports;
+- minimal example scaffold, validate, list, run, fail, and agent output.
 
----
-
-## 10. Public API — `@chekr/core`
-
-```js
-import { run, fix, validate, loadConfig } from '@chekr/core'
-
-// Programmatic usage
-const result = await run({
-  config: './chekr.config.js',
-  changed: true,
-  bail: false,
-})
-
-console.log(result.passed)        // boolean
-console.log(result.violations)    // Violation[]
-console.log(result.steps)         // StepResult[]
-```
-
-This allows embedding chekr in editors, CI scripts, or other tools without going through the CLI.
-
----
-
-## 12. Code Graph Context (CGC)
-
-CGC builds a persistent graph representation of the codebase using LadybugDB (or Kuzu as fallback). This enables analysis of relationships like imports, exports, and symbol usage that span multiple files.
-
-### Components
-
-- `graph/engine.js`: Interface to the native graph database. Handles DDL, schema versioning, and query execution.
-- `graph/indexer.js`: Extracts symbols and relationships from files and populates the graph.
-- `graph/index.js`: High-level orchestrator for full and incremental indexing.
-- `graph/diff.js`: Calculates which files need re-indexing based on git state and file hashes.
-
-### Data Model
-
-- `(File)` nodes: Represent source files with `path` and `hash`.
-- `(Symbol)` nodes: Represent exported symbols with `name` and `kind`.
-- `[:EXPORTS]` edges: `(File)-[:EXPORTS]->(Symbol)`.
-- `[:IMPORTS]` edges: `(File)-[:IMPORTS]->(Symbol)`.
-
-### Incremental Updates
-
-The indexer tracks file hashes and the last indexed commit. On subsequent runs, it only processes changed or new files, removing stale data for modified files before re-indexing.
-
-### Automatic Maintenance
-
-- **Schema Versioning**: If the internal schema changes, the graph is automatically wiped and rebuilt on next run.
-- **Staleness Detection**: If the index hasn't been updated for a period (default 7 days), a full re-index is triggered to ensure accuracy.
-
----
-
-## 13. Dependency Philosophy
-
-`@chekr/core` has zero runtime dependencies beyond Node.js built-ins. The only optional dependency is `fast-glob` for file walking.
-
-`@chekr/cli` depends on `@chekr/core` and a minimal arg parser.
-
-`@chekr/utils` has zero dependencies.
-
-Rule files can depend on anything — that's the rule author's concern, not the engine's.
+The default verification path does not run typecheck. Type declarations and runtime validation remain synchronized and typecheck is an explicit final handoff check when requested.

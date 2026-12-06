@@ -1,1 +1,3 @@
-export const greeting = "hello chekr";
+export function greet(name) {
+  return `Hello, ${name}`;
+}

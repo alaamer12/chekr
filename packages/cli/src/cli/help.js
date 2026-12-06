@@ -1,47 +1,66 @@
-import { column } from "../lib/core/reporter/terminal-layout.js";
+const COMMANDS = {
+  run: "Run registered checkers (default)",
+  list: "List registered checkers and parameters",
+  validate: "Validate config and checker descriptors without running checks",
+  init: "Scaffold a minimal config and example checker",
+};
 
-export function renderHelp(version, command, parentName) {
-  if (!command) {
-    return `chekr v${version} — project rule runner\n\nUsage:\n  chekr [command] [options] [path]`;
-  }
+const RUN_OPTIONS = [
+  ["--config <path>", "Path to chekr.config.js"],
+  ["--param checker.name=value", "Override a typed checker parameter (repeatable)"],
+  ["--path <directory>", "Use a different project working directory"],
+  ["--changed", "Run selected targets against changed Git files"],
+  ["--staged", "Run selected targets against staged Git files"],
+  ["--fail-fast", "Stop after the first failed or errored checker"],
+  ["--group-by <mode>", "auto, none, rule, fixStrategy, checker, or severity"],
+  ["--format <agent|terminal>", "Report format (default: terminal for TTY, agent otherwise)"],
+  ["--progress", "Write progress updates to stderr"],
+];
 
-  const qualifiedName = parentName ? `${parentName} ${command.name}` : command.name;
-  const positional = command.positionals ? " [arguments]" : "";
-  const aliases = command.aliases?.length ? `\nAliases: ${command.aliases.join(", ")}` : "";
-
-  const optionsList = (command.options ?? [])
-    .map((opt) => {
-      const name = typeof opt === "string" ? opt : opt.name;
-      const desc = typeof opt === "string" ? "" : opt.description ? `  ${opt.description}` : "";
-      return `  --${column(name, 20)}${desc}`;
-    })
-    .join("\n");
-
-  return `${command.description}${aliases}\n\nUsage:\n  chekr ${qualifiedName}${positional} [options]\n\nOptions:\n${optionsList}\n  --help, -h           Show help\n`;
+function optionLines(options) {
+  const width = Math.max(...options.map(([name]) => name.length));
+  return options.map(([name, description]) => `  ${name.padEnd(width)}  ${description}`).join("\n");
 }
 
-export function renderGlobalHelp(version, commands) {
-  const commandLines = commands.map((command) => {
-    const aliases = command.aliases?.length ? ` (${command.aliases.join(", ")})` : "";
-    const subcommands = command.subcommands?.length
-      ? `\n${command.subcommands.map((s) => `    ${column(`${command.name} ${s.name}`, 16)} ${s.description}`).join("\n")}`
-      : "";
-    return `  ${column(command.name, 12)} ${command.description}${aliases}${subcommands}`;
-  });
+export function renderGlobalHelp(version) {
+  const commands = Object.entries(COMMANDS)
+    .map(([name, description]) => `  ${name.padEnd(10)}${description}`)
+    .join("\n");
 
   return `chekr v${version} — project rule runner
 
 Usage:
-  chekr [command] [options] [path]
+  chekr [run] [invocation] [options]
+  chekr <command> [options]
 
 Commands:
-${commandLines.join("\n")}
+${commands}
+
+Global options:
+  --config <path>  Path to chekr.config.js
+  --help, -h       Show help
+  --version, -v    Show version
+
+Run options:
+${optionLines(RUN_OPTIONS)}`;
+}
+
+export function renderCommandHelp(version, command) {
+  const description = COMMANDS[command];
+  const usage =
+    command === "run" ? "chekr run [invocation] [options]" : `chekr ${command} [options]`;
+  const options =
+    command === "run" ? [...RUN_OPTIONS] : [["--config <path>", "Path to chekr.config.js"]];
+  if (command === "init") {
+    options.push(["--force", "Overwrite existing scaffold files"]);
+  }
+  options.push(["--help, -h", "Show help"]);
+
+  return `chekr v${version} — ${description}
+
+Usage:
+  ${usage}
 
 Options:
-  --no-cache             Disable result caching
-  --cgc                  Enable Code Graph Context (experimental)
-  --no-cgc               Disable Code Graph Context
-  --version, -v          Show version
-  --help, -h             Show help
-`;
+${optionLines(options)}`;
 }

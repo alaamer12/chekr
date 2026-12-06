@@ -2,7 +2,8 @@
   "name": "chekr",
   "version": "0.1.0",
   "private": true,
-  "description": "AI output alignment checker — enforce design system contracts with plain JS rules",
+  "type": "module",
+  "description": "Runner process for user-authored checker modules with grouped AI feedback",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,18 +23,17 @@
     "contract"
   ],
   "bin": {
-    "chekr": "./packages/cli/src/index.js"
+    "chekr": "./packages/cli/src/bin.js"
   },
   "workspaces": [
     "packages/cli",
-    "types"
+    "examples/snduk-migration"
   ],
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
-    "@ladybugdb/core": "^0.18.0",
     "typescript": "^5.8.3",
     "vitest": "3.2.4"
   },
@@ -42,12 +42,10 @@
     "lint:fix": "biome check --write .",
     "test": "bun run test:all",
     "test:cli": "vitest run --config packages/cli/vitest.config.js",
-    "test:types": "vitest run --config types/vitest.config.js",
-    "test:all": "bun run test:cli && bun run test:types",
-    "typecheck": "tsc -p types/tsconfig.json",
-    "typecheck:types": "tsc -p types/tsconfig.json",
-    "pack:cli": "node scripts/verify-cli-pack.mjs",
-    "smoke": "cd examples/minimal && node ../../packages/cli/src/index.js run",
-    "verify": "bun run lint && bun run typecheck && bun run test:all && bun run smoke"
+    "test:all": "bun run test:cli",
+    "typecheck": "tsc -p packages/cli/tsconfig.json",
+    "verify:pack": "node scripts/verify-cli-pack.mjs",
+    "smoke": "cd examples/minimal && node ../../packages/cli/src/bin.js run",
+    "verify": "bun run lint && bun run test:all && bun run smoke && bun run verify:pack"
   }
 }

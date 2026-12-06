@@ -1,8 +1,11 @@
-# packages
+# Packages
 
-| Package | npm | Purpose |
-|---------|-----|---------|
-| `@chekr/cli` | public | `chekr` binary, engine, helpers, and utils (`src/lib/`) |
-| `@chekr/types` | public | TypeScript definitions and Zod config schema |
+CHEKR vNext ships one installable package:
 
-Engine code lives in `packages/cli/src/lib/` as plain modules — not separate workspace packages.
+| Package | Purpose |
+|---|---|
+| `@chekr/cli` | `chekr` executable, side-effect-free programmatic API, checker contracts, engine, and reporters |
+
+Engine, configuration, targets, result model, reporters, and CLI code live under `packages/cli/src/`. Public declarations ship from `packages/cli/types/`.
+
+There is no separate `@chekr/core`, `@chekr/helpers`, `@chekr/utils`, or `@chekr/types` package in vNext.

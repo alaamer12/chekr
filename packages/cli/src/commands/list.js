@@ -1,66 +1,49 @@
-import { readdir } from "node:fs/promises";
-import path from "node:path";
-import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
-import { loadConfig, resolveConfig } from "../lib/core/engine.js";
-import { toAbsolute } from "../lib/helpers/index.js";
+import { loadAllCheckerEntries } from "../cli/checkers.js";
+import { loadConfigForCommand } from "../cli/run-options.js";
+import { singleLine } from "../cli/text.js";
 
-/**
- * @param {Record<string, string | boolean>} flags
- * @param {string[]} positionals
- * @param {string} cwd
- * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
- */
-export async function listCommand(flags, positionals, cwd, context = {}) {
-  const { patch } = cliToConfigPatch(flags, positionals);
+function compareText(left, right) {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
 
-  let fileConfig = {};
-  try {
-    fileConfig = patch.configPath
-      ? await loadConfig(/** @type {string} */ (patch.configPath), cwd)
-      : await loadConfig(undefined, cwd);
-  } catch {
-    fileConfig = {};
+function formatParameter(name, definition) {
+  const description = definition.description ? ` — ${singleLine(definition.description)}` : "";
+  const defaultValue = Object.hasOwn(definition, "default")
+    ? `; default: ${JSON.stringify(definition.default)}`
+    : "";
+  return `    ${singleLine(name)} (${definition.type})${description}${defaultValue}`;
+}
+
+export async function listCommand(parsed, context) {
+  const config = await loadConfigForCommand(context.cwd, parsed.flags.config);
+  const checkers = await loadAllCheckerEntries(config, context.cwd);
+
+  if (checkers.length === 0) {
+    return { exitCode: 0, stdout: "No checkers registered.\n", stderr: "" };
   }
 
-  const config = resolveConfig(fileConfig, patch, { cwd });
-  const checksDir = /** @type {string} */ (config.checksDir);
-  const absoluteDir = toAbsolute(checksDir, cwd);
+  const lines = [`Checkers (${checkers.length}):`];
+  for (const checker of checkers) {
+    lines.push(
+      `${singleLine(checker.name)} — ${singleLine(checker.definition.description)}`,
+      `  module: ${singleLine(checker.registration.module)}`,
+      `  target: ${singleLine(checker.registration.target)}`,
+    );
 
-  let entries = [];
-  try {
-    entries = await readdir(absoluteDir);
-  } catch {
-    context.logger?.info("No checks directory found.");
-    return { passed: true };
+    const parameters = Object.entries(checker.definition.parameters ?? {}).sort(([left], [right]) =>
+      compareText(left, right),
+    );
+    if (parameters.length === 0) {
+      lines.push("  parameters: none");
+    } else {
+      lines.push("  parameters:");
+      for (const [name, definition] of parameters) {
+        lines.push(formatParameter(name, definition));
+      }
+    }
   }
 
-  const checkFiles = entries
-    .filter((name) => name.startsWith("check_") && name.endsWith(".js"))
-    .sort();
-
-  if (checkFiles.length === 0) {
-    context.logger?.info("No checks discovered.");
-    return { passed: true };
-  }
-
-  const configSteps = Array.isArray(config.steps) ? config.steps : [];
-  const stepById = new Map(configSteps.map((s) => [/** @type {{ id: string }} */ (s).id, s]));
-
-  context.logger?.info(`Discovered checks (${checkFiles.length})\n`);
-  context.logger?.info("  Step  ID                        File");
-  context.logger?.info(
-    "  ----  ------------------------  ----------------------------------------------",
-  );
-
-  let index = 1;
-  for (const filename of checkFiles) {
-    const id = filename.replace(/^check_/, "").replace(/\.js$/, "");
-    const stepConfig = stepById.get(id);
-    const stepNum = stepConfig?.step !== undefined ? String(stepConfig.step) : String(index);
-    const relPath = path.join(checksDir, filename).replace(/\\/g, "/");
-    context.logger?.info(`  ${stepNum.padEnd(4)}  ${id.padEnd(26)}  ${relPath}`);
-    index++;
-  }
-
-  return { passed: true };
+  return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
 }

@@ -1,44 +1,37 @@
-/**
- * Fail if npm pack would include paths outside packages/cli (Bun / workspace leak).
- */
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "packages/cli");
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "packages", "cli");
+const output = execFileSync("bun", ["pm", "pack", "--dry-run", "--ignore-scripts"], {
+  cwd: CLI,
+  encoding: "utf8",
+});
+const files = new Set(
+  [...output.matchAll(/^packed\s+\S+\s+(.+)$/gm)].map((match) => match[1].trim()),
+);
 
-const out = execSync("npm pack --dry-run --ignore-scripts 2>&1", { cwd: CLI, encoding: "utf8" });
+const required = [
+  "src/bin.js",
+  "src/index.js",
+  "src/contracts/index.js",
+  "src/core/engine.js",
+  "src/core/execute.js",
+  "src/model/index.js",
+  "src/reporters/index.js",
+  "types/contracts.d.ts",
+];
 
-const contentsStart = out.indexOf("Tarball Contents");
-const contentsEnd = out.indexOf("Tarball Details");
-const tarballLines =
-  contentsStart === -1 || contentsEnd === -1
-    ? out.split("\n")
-    : out.slice(contentsStart, contentsEnd).split("\n");
-
-const badPatterns = ["../../", ".bun/", "node_modules/.bun", "vendor/"];
-for (const line of tarballLines) {
-  for (const pattern of badPatterns) {
-    if (line.includes(pattern)) {
-      console.error(`npm pack dry-run includes forbidden path pattern: ${pattern}`);
-      console.error(line);
-      process.exit(1);
-    }
+for (const file of required) {
+  if (!files.has(file)) {
+    throw new Error(`Package is missing ${file}\n${output}`);
   }
 }
 
-const required = ["src/lib/core/engine.js", "src/lib/helpers/index.js", "src/lib/utils/index.js", "src/index.js"];
-for (const entry of required) {
-  if (!out.includes(entry)) {
-    console.error(`npm pack dry-run missing: ${entry}`);
-    console.error(out);
-    process.exit(1);
+for (const file of files) {
+  if (file.startsWith("src/lib/") || file.startsWith("src/argv/") || file === "src/engine.js") {
+    throw new Error(`Package still contains legacy path ${file}\n${output}`);
   }
 }
 
-if (out.includes("@chekr/core") || out.includes("file:vendor")) {
-  console.error("npm pack still references separate @chekr/* packages — CLI must be a single unit");
-  process.exit(1);
-}
-
-console.log("npm pack dry-run OK — single-package CLI layout looks correct");
+console.log("Bun package dry-run OK — vNext public surface is packaged");

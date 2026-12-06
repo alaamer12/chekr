@@ -1,39 +1,28 @@
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
-import { cliToConfigPatch } from "../argv/cli-to-config-patch.js";
-import { run } from "../lib/core/engine.js";
-import { toAbsolute } from "../lib/helpers/index.js";
-import { resolveCacheDir } from "./resolve-cache-dir.js";
-import { runPreActions } from "./run-actions.js";
-import { acquireWorkspaceLock } from "./workspace-lock.js";
+import { createRunOptions, resolveOutputFormat } from "../cli/run-options.js";
+import { run } from "../core/engine.js";
+import { formatAgentJson, renderTerminal } from "../reporters/index.js";
 
-/**
- * @param {Record<string, string | boolean>} flags
- * @param {string[]} positionals
- * @param {string} cwd
- * @param {{ logger?: import("../cli/logger.js").Logger }} [context]
- */
-export async function runCommand(flags, positionals, cwd, context = {}) {
-  const { patch, actions } = cliToConfigPatch(flags, positionals);
+export function runExitCode(result) {
+  if (result.status === "cancelled") return 130;
+  return result.passed ? 0 : 1;
+}
 
-  const cacheDir = await resolveCacheDir(patch, cwd);
-  const cacheDirAbs = toAbsolute(cacheDir, cwd);
-  await mkdir(cacheDirAbs, { recursive: true });
-  const lockPath = path.join(cacheDirAbs, ".chekr.lock");
-  const releaseLock = await acquireWorkspaceLock(lockPath, {
-    onInterrupt: () => context.logger?.warn("Run interrupted; workspace lock released."),
-  });
-
-  try {
-    await runPreActions(actions, cacheDirAbs);
-
-    const result = await run({ ...patch, cwd, logger: context.logger });
-
-    const reportFile = patch.reportFile;
-    const _hasJsonReport = typeof reportFile === "string" && reportFile.endsWith(".json");
-
-    return result;
-  } finally {
-    releaseLock();
+export function renderRunReport(result, { format, isTTY }) {
+  if (format === "terminal") {
+    return renderTerminal(result, { color: isTTY === true });
   }
+  return formatAgentJson(result);
+}
+
+export async function runCommand(parsed, context) {
+  const { options, config, progress } = await createRunOptions(parsed, context);
+  const result = await run(options);
+  const format = resolveOutputFormat(config, parsed.invocation, options.format, context.isTTY);
+  const report = renderRunReport(result, { format, isTTY: context.isTTY });
+
+  return {
+    exitCode: runExitCode(result),
+    stdout: `${report}\n`,
+    stderr: progress.join(""),
+  };
 }

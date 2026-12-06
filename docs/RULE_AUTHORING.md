@@ -1,429 +1,324 @@
-# chekr — Rule Authoring Guide
+# Checker Authoring
 
-Writing checks and fixes for chekr.
+A CHEKR checker is a JavaScript module that default-exports `defineChecker(...)`.
 
-**Types:** `npm install -D @chekr/types` then `/** @type {import('chekr').ChekrConfig} */` in `chekr.config.js`.
-
-**Utilities:** `import { walkFiles, buildIgnoredLines } from '@chekr/utils'` (installed with `@chekr/cli`)
-
----
-
-## Anatomy of a check file
-
-```
-.chekr/checks/
-  check_raw_colors.js      ← filename: check_ prefix + snake_case
-  check_raw_sizes.js
-  check_box_as_primitive.js
-```
-
-### Minimal check
+## Minimal checker
 
 ```js
-// .chekr/checks/check_raw_colors.js
+// .chekr/checks/no-debugger.js
+import { defineChecker } from "@chekr/cli/contracts";
 
-export function checkRawColors(source, filePath) {
-  const violations = []
-  const lines = source.split('\n')
+export default defineChecker({
+  name: "no-debugger",
+  description: "Reject debugger statements",
+  run({ files }) {
+    const issues = [];
 
-  lines.forEach((line, i) => {
-    if (/#[0-9a-fA-F]{6}/.test(line)) {
-      violations.push({
-        file: filePath,
-        line: i + 1,
-        text: line.trim(),
-        message: 'Raw hex color — use a design token instead',
-        fix: "import { color } from '@your-project/tokens'",
-      })
+    for (const file of files) {
+      if (file.status !== "present") continue;
+
+      file.text.split("\n").forEach((line, index) => {
+        if (!/\bdebugger\s*;/.test(line)) return;
+
+        issues.push({
+          issueId: "debugger-statement",
+          rule: "no-debugger",
+          message: "Remove the debugger statement",
+          severity: "error",
+          fixStrategy: "remove-debugger",
+          occurrences: [{ file: file.path, line: index + 1 }],
+        });
+      });
     }
-  })
 
-  return violations
+    return { issues };
+  },
+});
+```
+
+Register it explicitly:
+
+```js
+checkers: {
+  "no-debugger": {
+    module: "./.chekr/checks/no-debugger.js",
+    target: "source",
+  },
 }
 ```
 
-That's it. A function, a loop, an array. No framework, no AST, no plugin registration.
+## Descriptor fields
 
----
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Canonical checker name; must match its registration key |
+| `description` | yes | Human-readable purpose |
+| `parameters` | no | Accepted parameter definitions |
+| `prepare` | no | Build checker-owned optimization state |
+| `run` | yes | Execute the checker |
+| `dispose` | no | Release prepared state |
 
-## Ignoring violations
+Unknown descriptor fields are errors.
 
-Typed inline directives are preferred. They suppress only the current physical line and only matching steps:
-
-```js
-const color = '#5B8FF9' // @chekr-ignore check_raw_colors
-const size = 12 // @chekr-ignore 2
-const intentional = value // @chekr-ignore all
-```
-
-Selectors may be separated by spaces or commas; duplicates are harmless. Use a check step ID, a positive step number, or `all`. A comment-only directive line does not suppress unrelated code, and adjacent directives stack.
-
-For checks that still need line-level compatibility, use `buildIgnoredLines` from `@chekr/utils`:
+## Parameters
 
 ```js
-import { buildIgnoredLines } from '@chekr/utils'
-
-export function checkRawColors(source, filePath) {
-  const lines = source.split('\n')
-  const ignored = buildIgnoredLines(lines)  // Set<lineNumber>
-  const violations = []
-
-  lines.forEach((line, i) => {
-    const lineNum = i + 1
-    if (ignored.has(lineNum)) return  // skip ignored lines
-
-    if (/#[0-9a-fA-F]{6}/.test(line)) {
-      violations.push({
-        file: filePath,
-        line: lineNum,
-        text: line.trim(),
-        message: 'Raw hex color — use a design token instead',
-      })
-    }
-  })
-
-  return violations
+parameters: {
+  threshold: {
+    type: "number",
+    default: 0.85,
+    description: "Minimum similarity score",
+    validate(value) {
+      if (value < 0 || value > 1) throw new Error("threshold must be between 0 and 1");
+    },
+  },
 }
 ```
 
-Ignore blocks in source files:
+Types are `string`, `number`, `boolean`, and `json`.
 
-```js
-// ---------- @chekr-ignore-start
-const color = '#5B8FF9'  // intentional — this line is skipped
-// ---------- @chekr-ignore-end
+Parameter resolution order:
+
+```text
+checker default
+  -> registration params
+  -> profile params
+  -> invocation params
+  -> CLI/programmatic params
 ```
 
-The dashes are optional decoration. Only the marker keyword matters:
+Unknown keys fail before execution. Custom validators receive the final value.
 
-```js
-// @chekr-ignore-start
-const color = '#5B8FF9'
-// @chekr-ignore-end
-```
+## Run input
 
-Block markers remain supported temporarily but are [DEPRECATED] and produce a migration warning for each marker. Replace a block with an inline directive on each affected line; malformed selectors are ignored rather than broadening suppression.
-
----
-
-## Fixer Authoring
-
-```js
-// .chekr/fixes/fix_raw_colors.js
-
-export function fixRawColors(violation) {
-  return {
-    ...violation,
-    text: "import { color } from '@your-project/tokens'",
-  }
+```ts
+{
+  cwd: string;
+  files: readonly FileSnapshot[];
+  params: Record<string, unknown>;
+  prepared: unknown;
+  signal: AbortSignal;
+  progress(update: ProgressUpdate): void;
+  cache: CheckerCache;
 }
 ```
 
----
+### File snapshots
 
-## Available Utilities
-
-```js
-import { walkFiles, buildIgnoredLines } from '@chekr/utils'
-```
-
-- `walkFiles(dir, callback)`: Recursive directory walker.
-- `buildIgnoredLines(source)`: Parses ignore directives, returns `Set<lineNumber>`.
-
----
-
-## Skipping files
-
-Return an empty array early for files you don't want to check:
-
-```js
-export function checkRawColors(source, filePath) {
-  const norm = filePath.replace(/\\/g, '/')
-
-  // Skip token definition files — raw values live here intentionally
-  if (norm.includes('tokens/')) return []
-
-  // Skip test files
-  if (norm.includes('.test.') || norm.includes('.spec.')) return []
-
-  // ... rest of check
+```ts
+{
+  path: string;
+  text: string | null;
+  status: "present" | "deleted" | "unreadable";
+  changed: boolean;
+  contentHash: string | null;
 }
 ```
 
----
+- Paths are relative to the target root.
+- Existing files are read once and shared across checkers.
+- Deleted and unreadable files remain visible.
+- `changed` is true for changed/staged target modes.
 
-## One check function per file
-
-Each check file exports exactly one function starting with `check`. The engine uses this as the single entry point for the rule.
+### Progress
 
 ```js
-// ✅ correct — one check function
-export function checkRawColors(source, filePath) {
+progress({ phase: "compare", completed: 20, total: 100 });
+```
+
+Progress is optional and reaches stderr only when the CLI runs with `--progress`.
+
+### Cancellation
+
+```js
+signal.throwIfAborted();
+```
+
+Checkers should poll the signal between files, batches, or expensive pair iterations. CHEKR cannot forcibly stop arbitrary synchronous checker code.
+
+### Cache
+
+```js
+const cached = await cache.get("normalized-functions");
+if (cached) return cached;
+
+const result = buildIndex(files);
+await cache.set("normalized-functions", result);
+return result;
+```
+
+The cache is scoped by CHEKR to checker identity/version, resolved parameters, target, and target fingerprint. The checker owns keys and replay rules. Cache failure does not fail the checker.
+
+## Lifecycle
+
+```js
+export default defineChecker({
+  name: "duplication",
+  description: "Find duplicated function bodies",
+  async prepare({ files, signal }) {
+    signal.throwIfAborted();
+    return { index: buildIndex(files) };
+  },
+  async run({ files, prepared, params, signal, progress }) {
+    return { issues: compare(prepared.index, files, params, signal, progress) };
+  },
+  async dispose(prepared) {
+    prepared.index.clear();
+  },
+});
+```
+
+`dispose` runs in `finally`, including when `run` throws or the run is cancelled.
+
+## Checker result
+
+```ts
+{
+  issues: Issue[];
+  diagnostics?: Diagnostic[];
+  stats?: Record<string, unknown>;
+}
+```
+
+Returned issues are validation failures. Thrown exceptions and malformed results are checker errors. Later checkers continue unless fail-fast is enabled.
+
+Diagnostics are for non-fatal conditions:
+
+```js
+diagnostics: [{
+  code: "unreadable-file",
+  message: "File could not be read",
+  file: "src/broken.js",
+}]
+```
+
+Stats are checker-defined metrics:
+
+```js
+stats: {
+  functionsFound: 120,
+  pairsCompared: 3400,
+}
+```
+
+## Logical issues
+
+```ts
+{
+  issueId?: string;
+  rule: string;
+  message: string;
+  severity: "info" | "warning" | "error";
+  fixStrategy?: string;
+  suppressWhen?: "any-occurrence";
+  occurrences: Occurrence[];
+  metadata?: Record<string, unknown>;
+}
+```
+
+### Identity
+
+Use a stable `issueId` when multiple occurrences belong to one logical problem.
+
+```js
+{
+  issueId: "raw-color",
   // ...
 }
-
-// ❌ wrong — two check functions in one file
-export function checkRawColors(source, filePath) { ... }
-export function checkRawSizes(source, filePath) { ... }
-// Engine will reject this file at startup
 ```
 
-If you have related checks, put them in separate files:
+Returning `issueId: "raw-color"` from ten files creates one issue with ten occurrences.
 
-```
-.chekr/checks/
-  check_raw_colors.js    ← exports checkRawColors
-  check_raw_sizes.js     ← exports checkRawSizes
-```
-
-Helper functions are fine — they just can't start with `check`:
+Different problems need different IDs:
 
 ```js
-// ✅ correct — one check function, private helpers
-function isIgnoredPath(filePath) { ... }      // helper — not a check
-function buildPattern(raw) { ... }            // helper — not a check
+issueId: `duplication:${functionA.id}|${functionB.id}`
+```
 
-export function checkRawColors(source, filePath) {
-  if (isIgnoredPath(filePath)) return []
-  // uses buildPattern internally
+If `issueId` is omitted, CHEKR derives a conservative fallback from checker name, rule, exact message, fix strategy, and severity.
+
+Conflicting metadata under the same explicit ID is an error.
+
+### Occurrences
+
+```ts
+{
+  file: string;
+  line?: number;
+  column?: number;
+  endLine?: number;
+  endColumn?: number;
+  role?: string;
+  functionName?: string;
+  snippet?: string;
+  metadata?: Record<string, unknown>;
 }
 ```
 
----
+Occurrences are deduplicated by their complete normalized tuple.
 
-## Anatomy of a fix file
+### Relational issues
 
-```
-.chekr/fixes/
-  fix_raw_sizes.js      ← filename: fix_ prefix + snake_case
-  fix_raw_colors.js
-```
-
-### Minimal fix
+A finding may depend on two or more locations. Mark both occurrences and suppress the whole issue if either location is ignored:
 
 ```js
-// .chekr/fixes/fix_raw_sizes.js
-
-export function fixRawSizes(source, filePath, violations) {
-  let result = source
-
-  for (const v of violations) {
-    // Apply substitution based on violation data
-    result = result.replace(/"16px"/g, '{space.md}')
-  }
-
-  return result  // always return a string
+{
+  issueId: "duplication:a|b",
+  suppressWhen: "any-occurrence",
+  occurrences: [
+    { file: "a.ts", line: 10, endLine: 20, role: "A", functionName: "loadA" },
+    { file: "b.ts", line: 30, endLine: 40, role: "B", functionName: "loadB" },
+  ],
 }
 ```
 
-### Fix with inner args (passed via --)
+## Inline suppression
+
+CHEKR supports same-line typed directives:
 
 ```js
-// .chekr/fixes/fix_raw_sizes.js
-
-export function fixRawSizes(source, filePath, violations, args = []) {
-  const dryRun = args.includes('--dry-run')
-  const onlyJsx = args.includes('--only-jsx')
-
-  if (dryRun) {
-    console.log(`Would fix ${violations.length} violations in ${filePath}`)
-    return source  // return unchanged
-  }
-
-  // ... apply fixes
-  return modifiedSource
-}
+const color = "#ffffff"; // @chekr-ignore no-raw-colors
+debugger; // @chekr-ignore all
 ```
 
-Called as:
+Selectors:
+
+- `all`
+- checker name
+- issue ID
+
+Default behavior removes suppressed occurrences while keeping an issue with remaining active occurrences. `suppressWhen: "any-occurrence"` suppresses the entire relational issue when any occurrence is ignored.
+
+Legacy block-ignore directives are not supported in vNext.
+
+## Multi-file modules
+
+A checker may be a directory:
+
+```text
+.chekr/checks/no-debugger/
+  index.js
+  helpers.js
 ```
-chekr fix -- --dry-run --only-jsx
-```
 
----
-
-## Violation object reference
-
-### Required fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `file` | `string` | File path (relative or absolute) |
-| `line` | `number` | 1-indexed line number |
-| `text` | `string` | The offending line (trimmed) |
-| `message` | `string` | Human-readable description |
-
-### Optional fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `fix` | `string` | Suggested fix hint shown in output |
-| `rule` | `string` | Rule id (auto-populated if omitted) |
-| `severity` | `'error' \| 'warn'` | Default: `'error'` |
-
----
-
-## Using utilities
+Register the directory path:
 
 ```js
-import {
-  walkFiles,         // walk a directory for files
-  buildIgnoredLines, // parse ignore blocks
-  readFileLines,     // split source into lines
-} from '@chekr/utils'
+module: "./.chekr/checks/no-debugger"
 ```
 
-### `walkFiles(rootDir, extensions, excludePatterns?)`
+`index.js` must contain the default `defineChecker(...)` export. Helper modules can be imported normally.
 
-```js
-const files = walkFiles('.', ['.ts', '.tsx'], ['node_modules', 'dist'])
-// → ['src/Button.tsx', 'src/utils.ts', ...]
-```
+## Validation checklist
 
-### `buildIgnoredLines(lines, marker?)`
+Before shipping a checker:
 
-```js
-const lines = source.split('\n')
-const ignored = buildIgnoredLines(lines)
-// → Set { 5, 6, 7 }  (lines inside ignore blocks)
-
-// Custom marker
-const ignored = buildIgnoredLines(lines, '@symphony-ignore')
-```
-
-### `readFileLines(source)`
-
-```js
-const lines = readFileLines(source)
-// → string[]  (same as source.split('\n'))
-```
-
----
-
-## Patterns and best practices
-
-### Normalize file paths
-
-Windows uses backslashes. Always normalize before string matching:
-
-```js
-const norm = filePath.replace(/\\/g, '/')
-if (norm.includes('packages/tokens/')) return []
-```
-
-### Skip comment lines
-
-Don't flag violations inside comments:
-
-```js
-const trimmed = line.trim()
-if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return
-```
-
-### One violation per line
-
-If a line has multiple violations of the same rule, report it once:
-
-```js
-const reportedLines = new Set()
-
-lines.forEach((line, i) => {
-  const lineNum = i + 1
-  if (reportedLines.has(lineNum)) return
-
-  if (pattern.test(line)) {
-    reportedLines.add(lineNum)
-    violations.push({ ... })
-  }
-})
-```
-
-### Never throw
-
-Wrap risky operations:
-
-```js
-export function checkComplexRule(source, filePath) {
-  try {
-    // ... complex logic
-    return violations
-  } catch {
-    return []  // silent skip — don't crash the pipeline
-  }
-}
-```
-
-### Keep checks fast
-
-- Avoid regex with catastrophic backtracking
-- Prefer `string.includes()` for simple substring checks before applying regex
-- Do the cheap checks first, expensive checks last
-
-```js
-// ✅ fast path first
-if (!line.includes('rgba')) return
-
-// then apply regex
-if (/rgba\s*\(\s*\d/.test(line)) {
-  violations.push(...)
-}
-```
-
----
-
-## Example: complete check file
-
-```js
-// .chekr/checks/check_raw_colors.js
-//
-// Detects raw hex/rgba/hsl color strings in component files.
-// These should use design tokens instead.
-
-import { buildIgnoredLines } from '@chekr/utils'
-
-const VIOLATIONS = [
-  {
-    pattern: /["'`]#[0-9a-fA-F]{3,8}\b/,
-    message: 'Raw hex color — use a color token instead',
-    fix: "import { color } from '@your-project/tokens'",
-  },
-  {
-    pattern: /rgba?\s*\(\s*\d/,
-    message: 'Raw rgba/rgb color — use a token with .alpha() instead',
-    fix: 'color.primary.alpha(0.12)',
-  },
-]
-
-const SKIP_PATHS = ['tokens/', 'node_modules/', '.test.', '.spec.']
-
-export function checkRawColors(source, filePath) {
-  const norm = filePath.replace(/\\/g, '/')
-  if (SKIP_PATHS.some(p => norm.includes(p))) return []
-
-  const lines = source.split('\n')
-  const ignored = buildIgnoredLines(lines)
-  const violations = []
-
-  for (const { pattern, message, fix } of VIOLATIONS) {
-    lines.forEach((line, i) => {
-      const lineNum = i + 1
-      if (ignored.has(lineNum)) return
-
-      const trimmed = line.trim()
-      if (trimmed.startsWith('//') || trimmed.startsWith('*')) return
-
-      if (pattern.test(line)) {
-        violations.push({
-          file: filePath,
-          line: lineNum,
-          text: trimmed,
-          message,
-          fix,
-        })
-      }
-    })
-  }
-
-  return violations
-}
-```
+1. Give it a stable name and useful description.
+2. Declare every accepted parameter.
+3. Handle deleted and unreadable snapshots explicitly.
+4. Return structured diagnostics for partial analysis.
+5. Use stable issue IDs for repeated or relational findings.
+6. Include enough occurrence data for an agent to fix the problem.
+7. Poll cancellation during expensive work.
+8. Release prepared state in `dispose`.
+9. Keep optimization and validation logic inside the checker module.

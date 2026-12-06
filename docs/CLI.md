@@ -1,251 +1,157 @@
-# chekr — CLI Reference (v2)
+# CLI Reference
 
----
-
-## Installation
+## Synopsis
 
 ```bash
-bun add -D @chekr/cli
-# or link from monorepo: bun ../../packages/cli/src/index.js
+chekr run [invocation] [options]
+chekr list [options]
+chekr validate [options]
+chekr init [--force]
+chekr --help
+chekr --version
 ```
 
----
+## `run`
 
-## Commands
-
-### `chekr run`
-
-Run all checks against source files.
+Runs the selected invocation or every registered checker in declaration order.
 
 ```bash
 chekr run
+chekr run review
 chekr run --changed
 chekr run --staged
-chekr run --no-bail
-chekr run --pass
-chekr run --keep-on
-chekr run --reporter json
-chekr run --report ./report.json
-chekr run src/
+chekr run --fail-fast
+chekr run --format agent
 ```
 
-**Flags:**
+### Options
 
-| Flag | Config patch |
-|------|--------------|
-| `--config <file>` | Load config from path |
-| `--no-bail` | `{ bail: false }` |
-| `--pass` | `{ bail: false }` |
-| `--keep-on` | Ignore large diff abort |
-| `--no-cache` | `{ cache: false }` |
-| `--clear-cache` | Delete cache dir before run |
-| `--concurrency N` | `{ concurrency: N }` |
-| `--no-parallel` | `{ parallel: false }` |
-| `--reporter <type>` | `{ reporter }` — `default`, `json`, `compact` |
-| `--report <file>` | `{ reportFile }` |
-| `--verbose` | `{ verbose: true }` |
-| `--ignore-marker <s>` | `{ ignoreMarker }` |
-| `--gitignore <path>` | `{ gitignore }` |
-| `--no-gitignore` | `{ gitignore: null }` |
-| `--checks-dir <path>` | `{ checksDir }` |
-| `--fixes-dir <path>` | `{ fixesDir }` |
-| `--changed` | `{ scanMode: 'changed' }` |
-| `--staged` | `{ scanMode: 'staged' }` |
-| `--skip a,b,c` | `{ skip: [...] }` |
-| `--only a,b` | `{ only: [...] }` |
-| `--include a,b` | `{ include: [...] }` |
-| `--exclude a,b` | `{ exclude: [...] }` |
-| `--ignore-path a,b` | Adds path/glob patterns to `{ exclude: [...] }` |
-| `--steps a,b,c` | `{ stepOrder: [...] }` |
-| `--disable <id>` | `{ disable: [...] }` |
-| `--enable <id>` | `{ enable: [...] }` |
-| `--cgc` | `{ experimental: { codeGraph: { enabled: true } } }` |
-| `--no-cgc` | `{ experimental: { codeGraph: { enabled: false } } }` |
-| `[path]` | `{ scanPath }` |
+| Flag | Meaning |
+|---|---|
+| `--config <path>` | Load an explicit config file |
+| `--param <checker.parameter=value>` | Override a declared checker parameter |
+| `--path <path>` | Override the working directory |
+| `--changed` | Use changed-target selection |
+| `--staged` | Use staged-target selection |
+| `--fail-fast` | Stop after the first failed or errored checker |
+| `--group-by <mode>` | Grouping override |
+| `--format <agent\|terminal>` | Output renderer |
+| `--progress` | Emit progress events to stderr |
 
-`--no-cgc` wins when both `--cgc` and `--no-cgc` are passed. Use them to A/B a
-run with and without Code Graph Context.
+`--group-by` accepts:
 
-> **`--cgc` trades recall for speed.** Checks that use the graph to prune their
-> comparison space skip pairs of files the import graph shows as unrelated, and
-> two files can be identical while being graph-unrelated. On the benchmark
-> fixture this makes the duplication check 21.6x faster while reporting 70% of
-> the findings. CGC is off by default for that reason — see
-> `scratch/benchmark_results.md`.
+```text
+auto
+none
+rule
+fixStrategy
+checker
+severity
+```
 
-Step filters accept a check ID, bare ID, configured name, or step number. See
-[Per-step configuration](PER_STEP_CONFIGURATION.md) for selector precedence and
-selector-scoped configuration overrides.
+Parameter values are coerced using the checker's declared type. JSON parameters must be valid JSON text.
 
-A `--<selector>.<KEY>=<value>` override whose selector matches no step aborts the
-run with a config error — it is never silently ignored.
+### Output
 
-**Exit codes:** `0` pass, `1` fail
+- Non-TTY stdout defaults to compact, single-line agent JSON.
+- TTY stdout defaults to the terminal renderer.
+- `--format agent` forces agent JSON.
+- `--format terminal` forces terminal output.
+- Progress uses stderr and appears only with `--progress`.
+- Errors use stderr.
+- Agent stdout is not mixed with progress or terminal formatting.
 
----
+### Result status
 
-### `chekr list`
+- `passed`: no active issues and no checker errors.
+- `failed`: active issues or checker errors exist.
+- `cancelled`: the run was aborted.
 
-List discovered checks.
+Fail-fast records checkers that did not start as `skipped` with `reason: "fail-fast"`.
+
+## `list`
+
+Loads configuration and checker descriptors without resolving targets or running checks.
 
 ```bash
 chekr list
+chekr list --config ./config/chekr.js
 ```
 
-### `chekr details <selector>` (or `--details`)
+Output includes checker names, descriptions, target registrations, and declared parameters.
 
-Show one step's ID, name, number, description, configuration values, defaults,
-and override examples.
+## `validate`
 
-```bash
-chekr details raw-colors
-chekr --details 6
-```
-
-### `chekr step list`
-
-List all steps with compact descriptions and configuration summaries. Long
-values are truncated; use `--details` for a complete step view.
-
-```bash
-chekr step list
-```
-
----
-
-### `chekr validate`
-
-Validate check/fix file naming and exports without running checks.
+Validates configuration and checker descriptors without running checks.
 
 ```bash
 chekr validate
+chekr validate --config ./config/chekr.js
 ```
 
----
+Validation covers:
 
-### `chekr init`
+- config shape and references;
+- module loading and descriptor contracts;
+- registration/module name matching;
+- parameter definitions and configured values.
 
----
+## `init`
 
-### `chekr index`
+Scaffolds a minimal project:
 
-Build or update the Code Graph Context (CGC) index. This enables relationship-aware checks (e.g. "find unused exports across the repo").
-
-```bash
-chekr index
-chekr index --status
-chekr index --status --json
-chekr index --reset
-chekr index --full
+```text
+chekr.config.js
+.chekr/checks/example.js
 ```
-
-**Flags:**
-
-| Flag | Description |
-|------|-------------|
-| `--status` | Show graph statistics (nodes, edges, age, staleness) |
-| `--json` | Output status in machine-readable JSON format |
-| `--reset` | Delete the existing graph and rebuild from scratch |
-| `--full` | Force a full re-index (even if incremental is possible) |
-
-The index is automatically managed and supports incremental updates. It also includes automatic schema versioning and staleness detection (defaulting to 7 days).
-
----
-
-### `chekr init`
-Scaffold `.chekr/checks`, `.chekr/fixes`, and `chekr.config.js`.
 
 ```bash
 chekr init
+chekr init --force
 ```
 
----
-
-### `chekr prune <selector>`
-
-Remove outdated or unreachable check results from the cache.
-
-```bash
-chekr prune
-chekr prune --step <id>
-```
-
----
-
-### `chekr analysis [subcommand] [selector]`
-
-View analysis history, export metrics, or prune recorded data.
-
-```bash
-chekr analysis           # View recent analysis history
-chekr analysis all       # View all history
-chekr analysis <step>    # View history for a specific step
-chekr analysis prune     # Prune recorded history
-chekr analysis export    # Export history to JSON
-```
-
-**Flags:**
-
-| Flag | Description |
-|------|-------------|
-| `--analysis-file <f>` | Use a specific analysis file |
-| `--last-run` | Show full analysis for the last run |
-| `--limit <n>` | Limit number of records shown (default: 20) |
-
----
-
-### `chekr install`
-
-Install checks from the marketplace registry.
-
-```bash
-chekr install
-chekr install <name>
-```
-
----
-
-### `chekr publish`
-
-Publish local checks to the marketplace registry.
-
-```bash
-chekr publish
-```
-
----
-
-### `chekr fix`
-
-Not yet implemented (post-MVP).
-
----
+`--force` overwrites existing scaffold files. Without it, existing files are preserved and reported.
 
 ## Global flags
 
-| Flag | Description |
-|------|-------------|
-| `-h`, `--help` | Show help |
-| `-v`, `--version` | Show version |
+| Flag | Meaning |
+|---|---|
+| `--help` | Show global or command help |
+| `--version` | Print the installed CHEKR version |
 
----
+Unknown commands, options, invocations, targets, profiles, checkers, and parameters are usage errors.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Passed or explicit no-op |
+| `1` | Findings or checker errors |
+| `2` | Configuration, target, module-load, or usage error |
+| `130` | Cancelled |
 
 ## Examples
 
+Run only changed source files with fail-fast:
+
 ```bash
-# Run all checks
-chekr run
-
-# Remove stale cache
-chekr prune
-
-# Only changed files
-chekr run --changed
-
-# JSON for CI
-chekr run --reporter json --report ./chekr-report.json
-
-# Pre-commit hook
-chekr run --staged
+chekr run review --changed --fail-fast
 ```
 
+Override a checker parameter:
+
+```bash
+chekr run --param no-raw-colors.message="Use a semantic token"
+```
+
+Force machine output:
+
+```bash
+chekr run --format agent > chekr-report.json
+```
+
+Use terminal output with progress:
+
+```bash
+chekr run --format terminal --progress
+```

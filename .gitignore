@@ -212,6 +212,9 @@ alembic/versions/__pycache__/
 # ===================================
 # Miscellaneous
 # ===================================
+.subagents/
+scratch/legacy-*/
+
 # Temporary files
 *.tmp
 *.temp
