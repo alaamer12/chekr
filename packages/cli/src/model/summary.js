@@ -6,6 +6,7 @@ export function deriveSummary(
   errors,
   suppressedIssues,
   suppressedOccurrences,
+  extra = {},
 ) {
   assertArray(checkerSummaries, "checkerSummaries");
   assertArray(issues, "issues");
@@ -26,7 +27,9 @@ export function deriveSummary(
     occurrences,
     affectedFiles: affectedFiles.size,
     errors: errors.length,
+    warnings: extra.warnings ?? 0,
     suppressedIssues: new Set(suppressedIssues.map((issue) => issue.id)).size,
     suppressedOccurrences: suppressedOccurrences.length,
+    ...extra,
   };
 }

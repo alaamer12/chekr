@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { cacheIoWarning } from "../../errors/index.js";
 
 function stableStringify(value) {
   if (Array.isArray(value)) {
@@ -29,6 +30,7 @@ export function createCheckerCache({
   targetName,
   targetFingerprint,
   version,
+  onWarning,
 }) {
   const namespace = hash(
     stableStringify({
@@ -47,7 +49,10 @@ export function createCheckerCache({
       try {
         const raw = await readFile(join(root, `${hash(key)}.json`), "utf8");
         return JSON.parse(raw);
-      } catch {
+      } catch (error) {
+        if (error && error.code !== "ENOENT") {
+          onWarning?.(cacheIoWarning(checkerName, "read", error));
+        }
         return undefined;
       }
     },
@@ -63,8 +68,8 @@ export function createCheckerCache({
         await mkdir(dirname(path), { recursive: true });
         await writeFile(temporary, serialized, "utf8");
         await rename(temporary, path);
-      } catch {
-        // Cache persistence is optional and must not change checker outcomes.
+      } catch (error) {
+        onWarning?.(cacheIoWarning(checkerName, "write", error));
       }
     },
   };

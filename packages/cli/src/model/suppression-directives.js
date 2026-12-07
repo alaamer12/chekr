@@ -27,7 +27,6 @@ function canStartRegex(source, index) {
   ].includes(word);
 }
 
-/** Extract comments without treating quoted strings or common regex literals as directives. */
 function extractComments(source) {
   const comments = [];
   let line = 1;
@@ -126,10 +125,15 @@ function extractComments(source) {
   return comments;
 }
 
-function diagnostic(code, message, comment, file, rawText) {
+function suppressionDiagnostic(code, message, fixMessage, comment, file, rawText) {
   return {
     code,
+    origin: "external",
+    severity: "warning",
+    category: "suppression",
     message,
+    externalMessage: message,
+    fixMessage,
     file,
     line: comment.line,
     metadata: { column: comment.column, rawText },
@@ -142,10 +146,10 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
   const legacy = rawText.match(new RegExp(`^${markerPattern}-(start|end)(?=\\s|$)`));
   if (legacy) {
     diagnostics.push(
-      diagnostic(
-        "CHEKR105",
-        `Legacy ignore block marker "${marker}-${legacy[1]}" is unsupported; ` +
-          `use a same-line ${marker} selector.`,
+      suppressionDiagnostic(
+        "SUP-105",
+        `Legacy ignore block marker "${marker}-${legacy[1]}" is unsupported.`,
+        `Replace with a same-line \`${marker} <selector>\` comment on the specific line.`,
         comment,
         file,
         rawText,
@@ -159,9 +163,10 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
   const rawSelectors = typed[1].trim();
   if (!rawSelectors) {
     diagnostics.push(
-      diagnostic(
-        "CHEKR101",
-        `Missing ignore selector; use "all", a checker name, or an issueId.`,
+      suppressionDiagnostic(
+        "SUP-101",
+        `Missing ignore selector after "${marker}".`,
+        `Specify "all", a checker name (e.g. \`parent/child\`), or an explicit \`issueId\`.`,
         comment,
         file,
         rawText,
@@ -172,9 +177,10 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
 
   if (!rawSelectors.includes(",") && /\s/.test(rawSelectors)) {
     diagnostics.push(
-      diagnostic(
-        "CHEKR103",
-        "Ambiguous ignore selectors; separate multiple targets with commas.",
+      suppressionDiagnostic(
+        "SUP-103",
+        "Ambiguous whitespace-separated ignore selectors.",
+        `Separate multiple targets with commas (e.g. \`${marker} rule-a, rule-b\`).`,
         comment,
         file,
         rawText,
@@ -183,9 +189,10 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
   }
   if (/[;|]/.test(rawSelectors)) {
     diagnostics.push(
-      diagnostic(
-        "CHEKR104",
-        "Unsupported ignore selector separator; use commas.",
+      suppressionDiagnostic(
+        "SUP-104",
+        "Unsupported ignore selector separator.",
+        "Use commas to separate multiple ignore selectors.",
         comment,
         file,
         rawText,
@@ -194,9 +201,10 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
   }
   if (/,\s*(?:,|$)/.test(rawSelectors)) {
     diagnostics.push(
-      diagnostic(
-        "CHEKR102",
+      suppressionDiagnostic(
+        "SUP-102",
         "Ignore selector list contains an empty target.",
+        "Remove trailing or repeated commas from the ignore directive.",
         comment,
         file,
         rawText,
@@ -208,7 +216,14 @@ function parseComment(comment, file, marker, selectorsByLine, diagnostics) {
   for (const token of rawSelectors.split(/[\s,]+/).filter(Boolean)) {
     if (/[;|]/.test(token)) {
       diagnostics.push(
-        diagnostic("CHEKR102", `Invalid ignore selector "${token}".`, comment, file, rawText),
+        suppressionDiagnostic(
+          "SUP-102",
+          `Invalid ignore selector "${token}".`,
+          "Use valid comma-separated checker names, issue IDs, or `all`.",
+          comment,
+          file,
+          rawText,
+        ),
       );
       continue;
     }

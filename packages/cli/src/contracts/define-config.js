@@ -1,13 +1,36 @@
 import { isPlainObject } from "./parameters.js";
 
-const CONFIG_FIELDS = new Set(["targets", "checkers", "profiles", "invocations"]);
+const CONFIG_FIELDS = new Set([
+  "targets",
+  "checkers",
+  "profiles",
+  "invocations",
+  "concurrency",
+  "isolation",
+]);
 const TARGET_FIELDS = new Set(["root", "mode", "include", "exclude", "gitignore"]);
-const REGISTRATION_FIELDS = new Set(["module", "target", "params"]);
-const PROFILE_FIELDS = new Set(["failFast", "grouping", "format", "params"]);
-const INVOCATION_FIELDS = new Set(["profile", "checkers", "targets", "params"]);
+const REGISTRATION_FIELDS = new Set(["module", "target", "params", "isolation", "children"]);
+const CHILD_REGISTRATION_FIELDS = new Set(["enabled", "target", "params", "isolation"]);
+const PROFILE_FIELDS = new Set([
+  "failFast",
+  "grouping",
+  "format",
+  "params",
+  "concurrency",
+  "isolation",
+]);
+const INVOCATION_FIELDS = new Set([
+  "profile",
+  "checkers",
+  "targets",
+  "params",
+  "concurrency",
+  "isolation",
+]);
 const TARGET_MODES = new Set(["full", "changed", "staged"]);
 const GROUPING_FIELDS = new Set(["rule", "fixStrategy", "checker", "severity"]);
 const OUTPUT_FORMATS = new Set(["agent", "terminal"]);
+const ISOLATION_MODES = new Set(["worker", "process", "inline"]);
 
 function hasOwn(value, key) {
   return Object.hasOwn(value, key);
@@ -32,6 +55,19 @@ function assertNonEmptyString(value, path) {
 function assertTargetMode(value, path) {
   if (!TARGET_MODES.has(value)) {
     throw new TypeError(`${path} must be one of: ${[...TARGET_MODES].join(", ")}`);
+  }
+}
+
+export function assertConcurrency(value, path) {
+  if (value === "auto") return;
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new TypeError(`${path} must be "auto" or a positive safe integer`);
+  }
+}
+
+export function assertIsolation(value, path) {
+  if (!ISOLATION_MODES.has(value)) {
+    throw new TypeError(`${path} must be one of: ${[...ISOLATION_MODES].join(", ")}`);
   }
 }
 
@@ -82,14 +118,47 @@ function validateRawParams(params, path) {
   assertRecord(params, path);
 }
 
+function isKnownCheckerReference(reference, checkerNames) {
+  if (checkerNames.has(reference)) return true;
+  const slashIndex = reference.indexOf("/");
+  if (slashIndex <= 0 || slashIndex === reference.length - 1) return false;
+  return checkerNames.has(reference.slice(0, slashIndex));
+}
+
 function validateCheckerParamMap(params, path, checkerNames) {
   assertRecord(params, path);
   for (const [checkerName, checkerParams] of Object.entries(params)) {
     assertNonEmptyString(checkerName, `${path} checker name`);
-    if (!checkerNames.has(checkerName)) {
+    if (!isKnownCheckerReference(checkerName, checkerNames)) {
       throw new TypeError(`Unknown checker "${checkerName}" referenced at ${path}`);
     }
     validateRawParams(checkerParams, `${path}.${checkerName}`);
+  }
+}
+
+function validateChildRegistrations(children, targets, path) {
+  assertRecord(children, path);
+  for (const [childName, childConfig] of Object.entries(children)) {
+    const childPath = `${path}.${childName}`;
+    assertNonEmptyString(childName, `${path} child name`);
+    assertRecord(childConfig, childPath);
+    assertAllowedFields(childConfig, CHILD_REGISTRATION_FIELDS, childPath);
+
+    if (childConfig.enabled !== undefined && typeof childConfig.enabled !== "boolean") {
+      throw new TypeError(`${childPath}.enabled must be a boolean`);
+    }
+    if (childConfig.target !== undefined) {
+      assertNonEmptyString(childConfig.target, `${childPath}.target`);
+      if (!hasOwn(targets, childConfig.target)) {
+        throw new TypeError(`Unknown target "${childConfig.target}" referenced by ${childPath}.target`);
+      }
+    }
+    if (childConfig.isolation !== undefined) {
+      assertIsolation(childConfig.isolation, `${childPath}.isolation`);
+    }
+    if (childConfig.params !== undefined) {
+      validateRawParams(childConfig.params, `${childPath}.params`);
+    }
   }
 }
 
@@ -99,6 +168,9 @@ function validateCheckers(checkers, targets) {
   for (const [name, registration] of Object.entries(checkers)) {
     const path = `checkers.${name}`;
     assertNonEmptyString(name, "Checker name");
+    if (name.includes("/")) {
+      throw new TypeError(`Top-level checker name "${name}" must not contain "/"`);
+    }
     assertRecord(registration, path);
     assertAllowedFields(registration, REGISTRATION_FIELDS, path);
     assertNonEmptyString(registration.module, `${path}.module`);
@@ -107,7 +179,13 @@ function validateCheckers(checkers, targets) {
     if (!hasOwn(targets, registration.target)) {
       throw new TypeError(`Unknown target "${registration.target}" referenced by ${path}.target`);
     }
+    if (registration.isolation !== undefined) {
+      assertIsolation(registration.isolation, `${path}.isolation`);
+    }
     if (registration.params !== undefined) validateRawParams(registration.params, `${path}.params`);
+    if (registration.children !== undefined) {
+      validateChildRegistrations(registration.children, targets, `${path}.children`);
+    }
   }
 }
 
@@ -127,6 +205,12 @@ function validateProfiles(profiles, checkerNames) {
     if (profile.grouping !== undefined) validateGrouping(profile.grouping, `${path}.grouping`);
     if (profile.format !== undefined && !OUTPUT_FORMATS.has(profile.format)) {
       throw new TypeError(`${path}.format must be one of: ${[...OUTPUT_FORMATS].join(", ")}`);
+    }
+    if (profile.concurrency !== undefined) {
+      assertConcurrency(profile.concurrency, `${path}.concurrency`);
+    }
+    if (profile.isolation !== undefined) {
+      assertIsolation(profile.isolation, `${path}.isolation`);
     }
     if (profile.params !== undefined) {
       validateCheckerParamMap(profile.params, `${path}.params`, checkerNames);
@@ -160,7 +244,7 @@ function validateInvocations(invocations, targets, checkerNames, profiles) {
       const selected = new Set();
       for (const checkerName of invocation.checkers) {
         assertNonEmptyString(checkerName, `${path}.checkers entry`);
-        if (!checkerNames.has(checkerName)) {
+        if (!isKnownCheckerReference(checkerName, checkerNames)) {
           throw new TypeError(`Unknown checker "${checkerName}" referenced by ${path}.checkers`);
         }
         if (selected.has(checkerName)) {
@@ -181,6 +265,12 @@ function validateInvocations(invocations, targets, checkerNames, profiles) {
       }
     }
 
+    if (invocation.concurrency !== undefined) {
+      assertConcurrency(invocation.concurrency, `${path}.concurrency`);
+    }
+    if (invocation.isolation !== undefined) {
+      assertIsolation(invocation.isolation, `${path}.isolation`);
+    }
     if (invocation.params !== undefined) {
       validateCheckerParamMap(invocation.params, `${path}.params`, checkerNames);
     }
@@ -192,6 +282,13 @@ export function defineConfig(config) {
   assertAllowedFields(config, CONFIG_FIELDS, "config");
   if (!hasOwn(config, "targets")) throw new TypeError("Config targets are required");
   if (!hasOwn(config, "checkers")) throw new TypeError("Config checkers are required");
+
+  if (config.concurrency !== undefined) {
+    assertConcurrency(config.concurrency, "config.concurrency");
+  }
+  if (config.isolation !== undefined) {
+    assertIsolation(config.isolation, "config.isolation");
+  }
 
   validateTargets(config.targets);
   validateCheckers(config.checkers, config.targets);

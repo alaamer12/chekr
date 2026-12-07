@@ -3,7 +3,6 @@ import path from "node:path";
 import ignore from "ignore";
 import { matchesAny } from "./glob.js";
 
-/** @param {string} filePath */
 export function normalizeRelativePath(filePath) {
   const normalized = path.posix.normalize(filePath.replace(/\\/g, "/"));
 
@@ -14,37 +13,28 @@ export function normalizeRelativePath(filePath) {
   return normalized;
 }
 
-/**
- * @param {string[]} paths
- * @param {import("../../../types/contracts.d.ts").TargetDefinition} definition
- */
 export function filterTargetPaths(paths, definition) {
+  const include = definition.include;
   const exclude = definition.exclude ?? [];
+  if (Array.isArray(include) && include.length === 0) return [];
+
   const selected = paths.filter(
     (filePath) =>
-      matchesAny(filePath, definition.include ?? []) &&
-      (!exclude.length || !matchesAny(filePath, exclude)),
+      (include === undefined || matchesAny(filePath, include)) &&
+      (exclude.length === 0 || !matchesAny(filePath, exclude)),
   );
 
   return [...new Set(selected)].sort();
 }
 
-/**
- * @param {string} root
- * @param {AbortSignal} signal
- * @param {(relativeDirectory: string) => boolean} isIgnoredDirectory
- * @returns {Promise<string[]>}
- */
 async function walkFiles(root, signal, isIgnoredDirectory) {
   signal.throwIfAborted();
-
-  /** @type {string[]} */
   const files = [];
 
-  /** @param {string} directory */
   async function walk(directory) {
     signal.throwIfAborted();
     const entries = await readdir(directory, { withFileTypes: true });
+    const subdirs = [];
 
     for (const entry of entries) {
       signal.throwIfAborted();
@@ -53,11 +43,15 @@ async function walkFiles(root, signal, isIgnoredDirectory) {
       if (entry.isDirectory()) {
         const relativeDirectory = normalizeRelativePath(path.relative(root, absolutePath));
         if (entry.name !== ".git" && !isIgnoredDirectory(`${relativeDirectory}/`)) {
-          await walk(absolutePath);
+          subdirs.push(absolutePath);
         }
       } else if (entry.isFile() || entry.isSymbolicLink()) {
         files.push(normalizeRelativePath(path.relative(root, absolutePath)));
       }
+    }
+
+    if (subdirs.length > 0) {
+      await Promise.all(subdirs.map((subdir) => walk(subdir)));
     }
   }
 
@@ -65,12 +59,11 @@ async function walkFiles(root, signal, isIgnoredDirectory) {
   return files;
 }
 
-/**
- * @param {string} root
- * @param {import("../../../types/contracts.d.ts").TargetDefinition} definition
- * @param {AbortSignal} signal
- */
 export async function selectFullPaths(root, definition, signal) {
+  if (Array.isArray(definition.include) && definition.include.length === 0) {
+    return [];
+  }
+
   let matcher;
   if (definition.gitignore) {
     const ignorePath = path.resolve(
@@ -81,7 +74,7 @@ export async function selectFullPaths(root, definition, signal) {
     try {
       matcher = ignore().add(await readFile(ignorePath, "utf8"));
     } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") throw error;
     }
   }
 

@@ -1,23 +1,45 @@
-import { UsageError } from "./errors.js";
+import { usageError } from "./errors.js";
 
 const COMMANDS = new Set(["run", "list", "validate", "init"]);
-const VALUE_OPTIONS = new Set(["config", "path", "group-by", "format"]);
-const BOOLEAN_OPTIONS = new Set(["changed", "staged", "fail-fast", "progress", "force"]);
+const VALUE_OPTIONS = new Set([
+  "config",
+  "path",
+  "group-by",
+  "format",
+  "concurrency",
+  "isolation",
+]);
+const MULTI_OPTIONS = new Set(["param", "checker"]);
+const BOOLEAN_OPTIONS = new Set([
+  "changed",
+  "staged",
+  "fail-fast",
+  "progress",
+  "no-progress",
+  "debug",
+  "force",
+  "ts",
+]);
 const GLOBAL_OPTIONS = new Set(["help", "version"]);
 
 function allowedOptions(command) {
-  const allowed = new Set(["config", ...GLOBAL_OPTIONS]);
+  const allowed = new Set(["config", "debug", ...GLOBAL_OPTIONS]);
   if (command === "run") {
-    for (const option of [...VALUE_OPTIONS, ...BOOLEAN_OPTIONS, "param"]) allowed.add(option);
+    for (const option of [...VALUE_OPTIONS, ...MULTI_OPTIONS, ...BOOLEAN_OPTIONS]) {
+      if (option !== "force" && option !== "ts") allowed.add(option);
+    }
   }
-  if (command === "init") allowed.add("force");
+  if (command === "init") {
+    allowed.add("force");
+    allowed.add("ts");
+  }
   return allowed;
 }
 
 function optionType(name) {
   if (VALUE_OPTIONS.has(name)) return "value";
+  if (MULTI_OPTIONS.has(name)) return "multi";
   if (BOOLEAN_OPTIONS.has(name) || GLOBAL_OPTIONS.has(name)) return "boolean";
-  if (name === "param") return "multi";
   return undefined;
 }
 
@@ -46,7 +68,7 @@ export function parseArgv(rawArgv) {
 
     if (parseOptions && (argument === "-h" || argument === "-v")) {
       const name = argument === "-h" ? "help" : "version";
-      if (flags[name] !== undefined) throw new UsageError(`Duplicate option: --${name}`);
+      if (flags[name] !== undefined) throw usageError(`Duplicate option: --${name}`);
       flags[name] = true;
       continue;
     }
@@ -59,13 +81,13 @@ export function parseArgv(rawArgv) {
       const type = optionType(name);
 
       if (!allowed.has(name) || type === undefined) {
-        throw new UsageError(`Unknown option for ${command}: --${name}`);
+        throw usageError(`Unknown option for ${command}: --${name}`);
       }
       if (type === "boolean") {
         if (inlineValue !== undefined) {
-          throw new UsageError(`Option --${name} does not take a value`);
+          throw usageError(`Option --${name} does not take a value`);
         }
-        if (flags[name] !== undefined) throw new UsageError(`Duplicate option: --${name}`);
+        if (flags[name] !== undefined) throw usageError(`Duplicate option: --${name}`);
         flags[name] = true;
         continue;
       }
@@ -74,34 +96,37 @@ export function parseArgv(rawArgv) {
       if (value === undefined) {
         value = args[index + 1];
         if (value === undefined || (value.startsWith("-") && value !== "-")) {
-          throw new UsageError(`Missing value for --${name}`);
+          throw usageError(`Missing value for --${name}`);
         }
         index += 1;
       }
-      if (value === "") throw new UsageError(`Missing value for --${name}`);
+      if (value === "") throw usageError(`Missing value for --${name}`);
 
       if (type === "multi") {
         if (flags[name] === undefined) flags[name] = [];
         flags[name].push(value);
       } else {
-        if (flags[name] !== undefined) throw new UsageError(`Duplicate option: --${name}`);
+        if (flags[name] !== undefined) throw usageError(`Duplicate option: --${name}`);
         flags[name] = value;
       }
       continue;
     }
 
     if (parseOptions && argument.startsWith("-")) {
-      throw new UsageError(`Unknown short flag: ${argument}`);
+      throw usageError(`Unknown short flag: ${argument}`);
     }
     positionals.push(argument);
   }
 
   const maximumPositionals = command === "run" ? 1 : 0;
   if (positionals.length > maximumPositionals) {
-    throw new UsageError(`Unexpected argument: ${positionals[maximumPositionals]}`);
+    throw usageError(`Unexpected argument: ${positionals[maximumPositionals]}`);
   }
   if (flags.changed === true && flags.staged === true) {
-    throw new UsageError("Options --changed and --staged cannot be used together");
+    throw usageError("Options --changed and --staged cannot be used together");
+  }
+  if (flags.progress === true && flags["no-progress"] === true) {
+    throw usageError("Options --progress and --no-progress cannot be used together");
   }
 
   return {

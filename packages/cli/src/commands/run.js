@@ -1,4 +1,4 @@
-import { createRunOptions, resolveOutputFormat } from "../cli/run-options.js";
+import { createRunOptions } from "../cli/run-options.js";
 import { run } from "../core/engine.js";
 import { formatAgentJson, renderTerminal } from "../reporters/index.js";
 
@@ -15,14 +15,13 @@ export function renderRunReport(result, { format, isTTY }) {
 }
 
 export async function runCommand(parsed, context) {
-  const { options, config, progress } = await createRunOptions(parsed, context);
+  const { options, format, bufferedStderr } = await createRunOptions(parsed, context);
   const result = await run(options);
-  const format = resolveOutputFormat(config, parsed.invocation, options.format, context.isTTY);
   const report = renderRunReport(result, { format, isTTY: context.isTTY });
 
   return {
     exitCode: runExitCode(result),
     stdout: `${report}\n`,
-    stderr: progress.join(""),
+    stderr: bufferedStderr.join(""),
   };
 }

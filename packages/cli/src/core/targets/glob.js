@@ -1,3 +1,5 @@
+const compiledPatternCache = new Map();
+
 function expandBraces(pattern) {
   const match = pattern.match(/\{([^}]+)\}/);
   if (!match) return [pattern];
@@ -43,10 +45,20 @@ function globToRegExp(glob) {
   return new RegExp(`${regex}$`);
 }
 
+function compilePatterns(patterns) {
+  const key = JSON.stringify(patterns);
+  let compiled = compiledPatternCache.get(key);
+  if (!compiled) {
+    compiled = patterns.flatMap((pattern) => expandBraces(pattern).map(globToRegExp));
+    compiledPatternCache.set(key, compiled);
+  }
+  return compiled;
+}
+
 export function matchesAny(filePath, patterns) {
-  if (!patterns?.length) return true;
+  if (patterns === undefined || patterns === null) return true;
+  if (patterns.length === 0) return false;
   const normalized = filePath.replace(/\\/g, "/");
-  return patterns.some((pattern) =>
-    expandBraces(pattern).some((expanded) => globToRegExp(expanded).test(normalized)),
-  );
+  const regexes = compilePatterns(patterns);
+  return regexes.some((regex) => regex.test(normalized));
 }

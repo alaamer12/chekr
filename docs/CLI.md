@@ -3,155 +3,66 @@
 ## Synopsis
 
 ```bash
-chekr run [invocation] [options]
+chekr [run] [invocation] [options]
 chekr list [options]
 chekr validate [options]
-chekr init [--force]
-chekr --help
-chekr --version
+chekr init [--ts] [--config <path>] [--force]
+chekr --help | -h
+chekr --version | -v
 ```
+
+Omitting a subcommand defaults to `run` (for example, `chekr --changed` is equivalent to `chekr run --changed`).
 
 ## `run`
 
-Runs the selected invocation or every registered checker in declaration order.
-
-```bash
-chekr run
-chekr run review
-chekr run --changed
-chekr run --staged
-chekr run --fail-fast
-chekr run --format agent
-```
+Runs the selected invocation or every registered checker (JS or TS, including enabled children) in declaration order, executing independent units in parallel and reassembling results deterministically.
 
 ### Options
 
 | Flag | Meaning |
 |---|---|
-| `--config <path>` | Load an explicit config file |
-| `--param <checker.parameter=value>` | Override a declared checker parameter |
+| `--config <path>` | Load an explicit config file (`.js` or `.ts`) |
+| `--checker <name\|parent/child>` | Run only specific checker(s) or child checker(s) (repeatable) |
+| `--param <checker.parameter=value>` | Override a declared checker or `parent/child` parameter (repeatable; duplicate keys at CLI level fail loudly with `OVR-002`) |
 | `--path <path>` | Override the working directory |
 | `--changed` | Use changed-target selection |
 | `--staged` | Use staged-target selection |
+| `--concurrency <n\|auto>` | Override parallel worker/process limit (default: `auto` = CPU parallelism) |
+| `--isolation <worker\|process\|inline>` | Override execution isolation mode (default: `worker`) |
 | `--fail-fast` | Stop after the first failed or errored checker |
-| `--group-by <mode>` | Grouping override |
+| `--group-by <mode>` | Grouping override (`auto`, `none`, `rule`, `fixStrategy`, `checker`, `severity`) |
 | `--format <agent\|terminal>` | Output renderer |
-| `--progress` | Emit progress events to stderr |
-
-`--group-by` accepts:
-
-```text
-auto
-none
-rule
-fixStrategy
-checker
-severity
-```
-
-Parameter values are coerced using the checker's declared type. JSON parameters must be valid JSON text.
+| `--progress` | Stream live execution tree progress to stderr |
+| `--no-progress` | Disable live progress output on stderr |
+| `--debug` | Include internal error diagnostics and flattened cause chains (also via `CHEKR_DEBUG=1`) |
 
 ### Output
 
-- Non-TTY stdout defaults to compact, single-line agent JSON.
-- TTY stdout defaults to the terminal renderer.
-- `--format agent` forces agent JSON.
-- `--format terminal` forces terminal output.
-- Progress uses stderr and appears only with `--progress`.
-- Errors use stderr.
-- Agent stdout is not mixed with progress or terminal formatting.
+- Non-TTY stdout defaults to compact, single-line agent JSON (`schemaVersion: 3`, including `errors[]` and `warnings[]`).
+- TTY stdout defaults to the terminal renderer (summary banner, execution tree with `[js]`/`[ts]` badges, module docstrings and timings, grouped issues with code frames, structured `ERRORS`, and structured `WARNINGS`).
+- Live progress streams immediately to `stderr` when `--progress` is passed or when `--format terminal` runs on a TTY stderr (unless `--no-progress` is set).
+- Fatal errors format on `stderr` as `chekr [CODE] (origin): <externalMessage>` followed by `Fix: <fixMessage>`.
 
-### Result status
+## `list`, `validate`, and `init`
 
-- `passed`: no active issues and no checker errors.
-- `failed`: active issues or checker errors exist.
-- `cancelled`: the run was aborted.
+- **`chekr list`:** Loads JS/TS checkers in declaration order showing `[js]`/`[ts]` badge, `familyType`, module docstrings, children, and parameters.
+- **`chekr validate`:** Validates config schema, override composition integrity (`OVR-002`/`OVR-004`/`OVR-005`), JS/TS module loading, and checker contracts.
+- **`chekr init [--ts] [--config <path>] [--force]`:** Scaffolds JS (`chekr.config.js` + `.chekr/checks/example.js`) or TypeScript (`--ts`: `chekr.config.ts` + `.chekr/checks/example.ts`).
 
-Fail-fast records checkers that did not start as `skipped` with `reason: "fail-fast"`.
-
-## `list`
-
-Loads configuration and checker descriptors without resolving targets or running checks.
-
-```bash
-chekr list
-chekr list --config ./config/chekr.js
-```
-
-Output includes checker names, descriptions, target registrations, and declared parameters.
-
-## `validate`
-
-Validates configuration and checker descriptors without running checks.
-
-```bash
-chekr validate
-chekr validate --config ./config/chekr.js
-```
-
-Validation covers:
-
-- config shape and references;
-- module loading and descriptor contracts;
-- registration/module name matching;
-- parameter definitions and configured values.
-
-## `init`
-
-Scaffolds a minimal project:
-
-```text
-chekr.config.js
-.chekr/checks/example.js
-```
-
-```bash
-chekr init
-chekr init --force
-```
-
-`--force` overwrites existing scaffold files. Without it, existing files are preserved and reported.
-
-## Global flags
+## Global flags & Exit codes
 
 | Flag | Meaning |
 |---|---|
-| `--help` | Show global or command help |
-| `--version` | Print the installed CHEKR version |
-
-Unknown commands, options, invocations, targets, profiles, checkers, and parameters are usage errors.
-
-## Exit codes
+| `--config <path>` | Explicit config file path (`.js` or `.ts`; supported by `run`, `list`, `validate`, and `init`) |
+| `--debug` | Enable internal error details and cause chains |
+| `--help`, `-h` | Show global or command help |
+| `--version`, `-v` | Print the installed CHEKR version |
 
 | Code | Meaning |
 |---|---|
-| `0` | Passed or explicit no-op |
-| `1` | Findings or checker errors |
-| `2` | Configuration, target, module-load, or usage error |
-| `130` | Cancelled |
+| `0` | Passed or explicit no-op (non-fatal warnings may be present) |
+| `1` | Active code violations (`VIO-001`) or checker/worker runtime errors (`RUN-*`) |
+| `2` | Configuration (`CFG-*`), contract (`CTR-*`), override (`OVR-*`), loader (`LDR-*`/`TSL-*`), target (`TGT-*`), or CLI usage (`CLI-*`) error |
+| `130` | Cancelled (`CLI-005`) |
 
-## Examples
-
-Run only changed source files with fail-fast:
-
-```bash
-chekr run review --changed --fail-fast
-```
-
-Override a checker parameter:
-
-```bash
-chekr run --param no-raw-colors.message="Use a semantic token"
-```
-
-Force machine output:
-
-```bash
-chekr run --format agent > chekr-report.json
-```
-
-Use terminal output with progress:
-
-```bash
-chekr run --format terminal --progress
-```
+See [Error architecture](architecture/error-architecture.md) for the complete `{DOMAIN}-{NNN}` code registry.

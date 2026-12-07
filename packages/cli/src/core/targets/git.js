@@ -1,14 +1,9 @@
 import { execFile } from "node:child_process";
+import { gitTargetError } from "../../errors/index.js";
 import { normalizeRelativePath } from "./filesystem.js";
 
 const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 
-/**
- * @param {string[]} args
- * @param {string} cwd
- * @param {AbortSignal} signal
- * @returns {Promise<string>}
- */
 function runGit(args, cwd, signal) {
   signal.throwIfAborted();
 
@@ -25,30 +20,21 @@ function runGit(args, cwd, signal) {
   });
 }
 
-/** @param {string} output */
 function parseGitPaths(output) {
   return output.split("\0").filter(Boolean).map(normalizeRelativePath);
 }
 
-/**
- * @param {string} root
- * @param {import("../../../types/contracts.d.ts").TargetMode} mode
- * @param {AbortSignal} signal
- * @returns {Promise<string[]>}
- */
 export async function selectGitPaths(root, mode, signal) {
   let inRepository;
   try {
     inRepository = await runGit(["rev-parse", "--is-inside-work-tree"], root, signal);
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    throw new Error(`Cannot resolve "${mode}" target outside a Git repository: ${root}`, {
-      cause: error,
-    });
+    throw gitTargetError(mode, root, error);
   }
 
   if (inRepository.trim() !== "true") {
-    throw new Error(`Cannot resolve "${mode}" target outside a Git repository: ${root}`);
+    throw gitTargetError(mode, root);
   }
 
   const diffArgs = ["diff", "--relative", "--name-only", "--no-renames", "--no-ext-diff", "-z"];
@@ -62,17 +48,11 @@ export async function selectGitPaths(root, mode, signal) {
         ];
 
   try {
-    /** @type {string[]} */
-    const paths = [];
-    for (const args of commands) {
-      signal.throwIfAborted();
-      paths.push(...parseGitPaths(await runGit(args, root, signal)));
-    }
+    const outputs = await Promise.all(commands.map((args) => runGit(args, root, signal)));
+    const paths = outputs.flatMap(parseGitPaths);
     return [...new Set(paths)].sort();
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    throw new Error(`Failed to resolve Git "${mode}" paths for target root: ${root}`, {
-      cause: error,
-    });
+    throw gitTargetError(mode, root, error);
   }
 }

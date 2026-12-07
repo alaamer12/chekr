@@ -1,20 +1,25 @@
 const COMMANDS = {
   run: "Run registered checkers (default)",
-  list: "List registered checkers and parameters",
+  list: "List registered checkers, child trees, docstrings, and parameters",
   validate: "Validate config and checker descriptors without running checks",
-  init: "Scaffold a minimal config and example checker",
+  init: "Scaffold a minimal JS or TS config and example checker",
 };
 
 const RUN_OPTIONS = [
-  ["--config <path>", "Path to chekr.config.js"],
-  ["--param checker.name=value", "Override a typed checker parameter (repeatable)"],
+  ["--config <path>", "Path to chekr.config.js or chekr.config.ts"],
+  ["--checker <name|parent/child>", "Run only specific checker(s) or child(ren) (repeatable)"],
+  ["--param <checker.name=value>", "Override a typed checker or child parameter (repeatable)"],
   ["--path <directory>", "Use a different project working directory"],
   ["--changed", "Run selected targets against changed Git files"],
   ["--staged", "Run selected targets against staged Git files"],
+  ["--concurrency <n|auto>", "Parallel worker/process limit (default: auto)"],
+  ["--isolation <worker|process|inline>", "Execution isolation mode (default: worker)"],
   ["--fail-fast", "Stop after the first failed or errored checker"],
   ["--group-by <mode>", "auto, none, rule, fixStrategy, checker, or severity"],
   ["--format <agent|terminal>", "Report format (default: terminal for TTY, agent otherwise)"],
-  ["--progress", "Write progress updates to stderr"],
+  ["--progress", "Stream live execution tree progress to stderr"],
+  ["--no-progress", "Disable live progress output on stderr"],
+  ["--debug", "Include internal error diagnostics and cause chains"],
 ];
 
 function optionLines(options) {
@@ -27,7 +32,7 @@ export function renderGlobalHelp(version) {
     .map(([name, description]) => `  ${name.padEnd(10)}${description}`)
     .join("\n");
 
-  return `chekr v${version} — project rule runner
+  return `chekr v${version} — parallel project rule runner (JS & TS)
 
 Usage:
   chekr [run] [invocation] [options]
@@ -37,7 +42,8 @@ Commands:
 ${commands}
 
 Global options:
-  --config <path>  Path to chekr.config.js
+  --config <path>  Path to chekr.config.js or chekr.config.ts
+  --debug          Include internal error diagnostics
   --help, -h       Show help
   --version, -v    Show version
 
@@ -50,8 +56,14 @@ export function renderCommandHelp(version, command) {
   const usage =
     command === "run" ? "chekr run [invocation] [options]" : `chekr ${command} [options]`;
   const options =
-    command === "run" ? [...RUN_OPTIONS] : [["--config <path>", "Path to chekr.config.js"]];
+    command === "run"
+      ? [...RUN_OPTIONS]
+      : [
+          ["--config <path>", "Path to chekr.config.js or chekr.config.ts"],
+          ["--debug", "Include internal error diagnostics"],
+        ];
   if (command === "init") {
+    options.push(["--ts", "Scaffold TypeScript config and example checker (.ts)"]);
     options.push(["--force", "Overwrite existing scaffold files"]);
   }
   options.push(["--help, -h", "Show help"]);

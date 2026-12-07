@@ -1,16 +1,13 @@
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { defineConfig } from "../../contracts/define-config.js";
+import { configLoadError, isChekrError } from "../../errors/index.js";
+import { collectModuleGraph, moduleGraphHash } from "../checkers/load-checker.js";
+import { prepareImportableModuleUrl } from "../checkers/ts-loader.js";
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-async function defaultConfigExists(path) {
+async function fileExists(path) {
   try {
-    await stat(path);
-    return true;
+    return (await stat(path)).isFile();
   } catch (error) {
     if (error && error.code === "ENOENT") return false;
     throw error;
@@ -20,23 +17,40 @@ async function defaultConfigExists(path) {
 export async function loadConfig(cwd, configPath) {
   const root = resolve(cwd);
   const explicitPath = configPath !== undefined;
-  const absolute = resolve(root, configPath ?? "chekr.config.js");
 
-  if (!explicitPath && !(await defaultConfigExists(absolute))) {
-    return { targets: {}, checkers: {} };
+  let absolute;
+  if (explicitPath) {
+    absolute = resolve(root, configPath);
+  } else {
+    const jsConfig = resolve(root, "chekr.config.js");
+    const tsConfig = resolve(root, "chekr.config.ts");
+    if (await fileExists(jsConfig)) {
+      absolute = jsConfig;
+    } else if (await fileExists(tsConfig)) {
+      absolute = tsConfig;
+    } else {
+      return { targets: {}, checkers: {} };
+    }
   }
 
   let module;
   try {
-    module = await import(pathToFileURL(absolute).href);
-  } catch (error) {
-    throw new Error(`Failed to load config at ${absolute}: ${errorMessage(error)}`, {
-      cause: error,
+    const graph = await collectModuleGraph(absolute);
+    const sourceHash = moduleGraphHash(absolute, graph);
+    const { href } = await prepareImportableModuleUrl({
+      entryFile: absolute,
+      graph,
+      sourceHash,
+      cwd: root,
     });
+    module = await import(href);
+  } catch (error) {
+    if (isChekrError(error)) throw error;
+    throw configLoadError(absolute, error);
   }
 
   if (!Object.hasOwn(module, "default")) {
-    throw new Error(`Config at ${absolute} must have a default export`);
+    throw configLoadError(absolute, new Error("Config must have a default export"));
   }
 
   return defineConfig(module.default);

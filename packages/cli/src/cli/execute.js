@@ -2,33 +2,37 @@ import { initCommand } from "../commands/init.js";
 import { listCommand } from "../commands/list.js";
 import { runCommand } from "../commands/run.js";
 import { validateCommand } from "../commands/validate.js";
-import { CliError, errorMessage, isAbortError } from "./errors.js";
+import { unknownCommandError } from "../errors/index.js";
+import { formatCliError, isAbortError, isChekrError } from "./errors.js";
 import { renderCommandHelp, renderGlobalHelp } from "./help.js";
 import { packageVersion } from "./package-version.js";
 import { parseArgv } from "./parse-argv.js";
-import { singleLine } from "./text.js";
 
 function outcome(exitCode, stdout = "", stderr = "") {
   return { exitCode, stdout, stderr };
 }
 
-function errorOutcome(error, signal) {
+function errorOutcome(error, signal, debug) {
   if (isAbortError(error) || signal?.aborted) {
-    return outcome(130, "", "Cancelled\n");
+    return outcome(130, "", "chekr [CLI-005] (external): Cancelled\n");
   }
-  const exitCode = error instanceof CliError ? error.exitCode : 2;
-  return outcome(exitCode, "", `chekr: ${singleLine(errorMessage(error))}\n`);
+  const exitCode = isChekrError(error) ? error.exitCode : 2;
+  return outcome(exitCode, "", formatCliError(error, { debug }));
 }
 
 export async function executeCli(argv, context = {}) {
   const settings = {
     cwd: context.cwd ?? process.cwd(),
     isTTY: context.isTTY ?? Boolean(process.stdout.isTTY),
+    isStderrTTY: context.isStderrTTY ?? Boolean(process.stderr.isTTY),
+    writeStderr: context.writeStderr,
     signal: context.signal,
   };
+  let debug = process.env.CHEKR_DEBUG === "1";
 
   try {
     const parsed = parseArgv(argv);
+    if (parsed.flags.debug === true) debug = true;
     if (parsed.version) return outcome(0, `${await packageVersion()}\n`);
     if (parsed.help) {
       const version = await packageVersion();
@@ -48,10 +52,10 @@ export async function executeCli(argv, context = {}) {
       case "init":
         return await initCommand(parsed, settings);
       default:
-        throw new Error(`Unknown command: ${parsed.command}`);
+        throw unknownCommandError(parsed.command);
     }
   } catch (error) {
-    return errorOutcome(error, settings.signal);
+    return errorOutcome(error, settings.signal, debug);
   }
 }
 
@@ -69,6 +73,8 @@ export async function main(argv = process.argv.slice(2)) {
     result = await executeCli(argv, {
       signal: controller.signal,
       isTTY: Boolean(process.stdout.isTTY),
+      isStderrTTY: Boolean(process.stderr.isTTY),
+      writeStderr: (chunk) => process.stderr.write(chunk),
     });
   } finally {
     process.removeListener("SIGINT", cancel);

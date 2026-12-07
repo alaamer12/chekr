@@ -1,153 +1,200 @@
-import { applySuppression, normalizeCheckerResult } from "../model/index.js";
-import { createCheckerCache } from "./cache/checker-cache.js";
+import { createHash } from "node:crypto";
+import { createLimiter } from "./concurrency/limit.js";
+import { createExecutionPool } from "./workers/pool.js";
 
 function targetFingerprint(files) {
-  return files.map((file) => `${file.path}\0${file.status}\0${file.contentHash ?? ""}`).join("\n");
+  const hash = createHash("sha256");
+  for (const file of files) {
+    hash.update(`${file.path}\0${file.status}\0${file.contentHash ?? ""}\n`);
+  }
+  return hash.digest("hex");
 }
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
+function skippedOutcomeForUnit(unit, reason) {
+  if (unit.kind === "relationship") {
+    const summaries = [];
+    if (unit.runParent) {
+      summaries.push({
+        name: unit.name,
+        familyType: "relationship",
+        ...(unit.doc !== undefined ? { doc: unit.doc } : {}),
+        description: unit.description,
+        status: "skipped",
+        issueIds: [],
+        durationMs: 0,
+        filesScanned: 0,
+        reason,
+      });
+    }
+    for (const child of unit.children) {
+      summaries.push({
+        name: child.name,
+        parent: unit.name,
+        familyType: "relationship",
+        ...(child.doc !== undefined ? { doc: child.doc } : {}),
+        description: child.description,
+        status: "skipped",
+        issueIds: [],
+        durationMs: 0,
+        filesScanned: 0,
+        reason,
+      });
+    }
+    return {
+      summaries,
+      issues: [],
+      errors: [],
+      warnings: [],
+      diagnostics: [],
+      suppressedIssues: [],
+      suppressedOccurrences: [],
+      cancelled: reason === "cancelled",
+    };
+  }
 
-function errorStack(error) {
-  return error instanceof Error ? error.stack : undefined;
+  return {
+    summaries: [
+      {
+        name: unit.name,
+        ...(unit.parent !== undefined ? { parent: unit.parent } : {}),
+        ...(unit.familyType !== undefined ? { familyType: unit.familyType } : {}),
+        ...(unit.doc !== undefined ? { doc: unit.doc } : {}),
+        description: unit.description,
+        status: "skipped",
+        issueIds: [],
+        durationMs: 0,
+        filesScanned: 0,
+        reason,
+      },
+    ],
+    issues: [],
+    errors: [],
+    warnings: [],
+    diagnostics: [],
+    suppressedIssues: [],
+    suppressedOccurrences: [],
+    cancelled: reason === "cancelled",
+  };
 }
 
 export async function executeCheckers({
-  checkers,
+  executionUnits,
   targets,
   cwd,
   failFast,
+  debug = false,
+  concurrency,
   signal,
   onProgress,
+  onEvent,
   version,
 }) {
+  const unitCount = executionUnits.length;
+  if (unitCount === 0) {
+    return {
+      summaries: [],
+      issues: [],
+      errors: [],
+      warnings: [],
+      diagnostics: [],
+      suppressedIssues: [],
+      suppressedOccurrences: [],
+      cancelled: signal.aborted,
+      workersUsed: 0,
+    };
+  }
+
+  const effectiveConcurrency = failFast ? 1 : Math.min(concurrency, unitCount);
+  const fingerprintsByTarget = Object.fromEntries(
+    Object.entries(targets).map(([name, files]) => [name, targetFingerprint(files)]),
+  );
+
+  const pool = createExecutionPool({
+    maxWorkers: effectiveConcurrency,
+    targetsByName: targets,
+    fingerprintsByTarget,
+    cwd,
+    version,
+  });
+
+  const limit = createLimiter(effectiveConcurrency);
+  const resultsByIndex = new Array(unitCount);
+  let failFastTriggered = false;
+
+  try {
+    await Promise.all(
+      executionUnits.map((unit, index) =>
+        limit(async () => {
+          if (signal.aborted) {
+            const skipped = skippedOutcomeForUnit(unit, "cancelled");
+            resultsByIndex[index] = skipped;
+            for (const s of skipped.summaries) {
+              onEvent?.({ type: "checker-end", checker: s.name, summary: s, workerId: 0 });
+            }
+            return;
+          }
+          if (failFastTriggered) {
+            const skipped = skippedOutcomeForUnit(unit, "fail-fast");
+            resultsByIndex[index] = skipped;
+            for (const s of skipped.summaries) {
+              onEvent?.({ type: "checker-end", checker: s.name, summary: s, workerId: 0 });
+            }
+            return;
+          }
+
+          const outcome = await pool.submit({
+            unit,
+            failFast,
+            debug,
+            signal,
+            onProgress,
+            onEvent,
+          });
+          resultsByIndex[index] = outcome;
+
+          if (
+            failFast &&
+            outcome.summaries.some((item) => item.status === "failed" || item.status === "error")
+          ) {
+            failFastTriggered = true;
+          }
+        }),
+      ),
+    );
+  } finally {
+    await pool.destroy();
+  }
+
   const summaries = [];
   const issues = [];
   const errors = [];
+  const warnings = [];
   const diagnostics = [];
   const suppressedIssues = [];
   const suppressedOccurrences = [];
   let cancelled = false;
 
-  for (let index = 0; index < checkers.length; index += 1) {
-    const checker = checkers[index];
-
-    if (signal.aborted) {
-      cancelled = true;
-      summaries.push({
-        name: checker.name,
-        status: "skipped",
-        issueIds: [],
-        reason: "cancelled",
-      });
-      continue;
-    }
-
-    const files = targets[checker.target] ?? [];
-    const filesByPath = new Map(files.map((file) => [file.path, file]));
-    const cache = createCheckerCache({
-      cwd,
-      checkerName: checker.name,
-      checkerSourceHash: checker.sourceHash,
-      params: checker.params,
-      targetName: checker.target,
-      targetFingerprint: targetFingerprint(files),
-      version,
-    });
-    const progress = (update) => onProgress?.(checker.name, update);
-    const input = {
-      cwd,
-      files,
-      params: checker.params,
-      signal,
-      progress,
-      cache,
-    };
-
-    let prepared;
-    let summary;
-
-    try {
-      prepared = checker.definition.prepare ? await checker.definition.prepare(input) : undefined;
-
-      const rawResult = await checker.definition.run({ ...input, prepared });
-      const normalized = normalizeCheckerResult(checker.name, rawResult);
-      const suppressed = applySuppression(normalized.issues, filesByPath, "@chekr-ignore");
-
-      issues.push(...suppressed.issues);
-      diagnostics.push(
-        ...normalized.diagnostics.map((diagnostic) => ({ ...diagnostic, checker: checker.name })),
-        ...suppressed.diagnostics.map((diagnostic) => ({ ...diagnostic, checker: checker.name })),
-      );
-      suppressedIssues.push(...suppressed.suppressedIssues);
-      suppressedOccurrences.push(...suppressed.suppressedOccurrences);
-
-      summary = {
-        name: checker.name,
-        status: suppressed.issues.length > 0 ? "failed" : "passed",
-        issueIds: suppressed.issues.map((issue) => issue.id),
-      };
-    } catch (error) {
-      if (signal.aborted) {
-        cancelled = true;
-        summary = {
-          name: checker.name,
-          status: "skipped",
-          issueIds: [],
-          reason: "cancelled",
-        };
-      } else {
-        errors.push({
-          checker: checker.name,
-          message: errorMessage(error),
-          stack: errorStack(error),
-        });
-        summary = {
-          name: checker.name,
-          status: "error",
-          issueIds: [],
-        };
-      }
-    } finally {
-      if (checker.definition.dispose) {
-        try {
-          await checker.definition.dispose(prepared);
-        } catch (error) {
-          if (!signal.aborted) {
-            errors.push({
-              checker: checker.name,
-              message: `dispose failed: ${errorMessage(error)}`,
-              stack: errorStack(error),
-            });
-            if (summary) summary.status = "error";
-          }
-        }
-      }
-    }
-
-    summaries.push(summary);
-
-    if (failFast && (summary.status === "failed" || summary.status === "error")) {
-      for (let remaining = index + 1; remaining < checkers.length; remaining += 1) {
-        summaries.push({
-          name: checkers[remaining].name,
-          status: "skipped",
-          issueIds: [],
-          reason: "fail-fast",
-        });
-      }
-      break;
-    }
+  for (const outcome of resultsByIndex) {
+    if (!outcome) continue;
+    summaries.push(...outcome.summaries);
+    issues.push(...outcome.issues);
+    errors.push(...outcome.errors);
+    if (outcome.warnings) warnings.push(...outcome.warnings);
+    diagnostics.push(...outcome.diagnostics);
+    suppressedIssues.push(...outcome.suppressedIssues);
+    suppressedOccurrences.push(...outcome.suppressedOccurrences);
+    if (outcome.cancelled) cancelled = true;
   }
 
   return {
     summaries,
     issues,
     errors,
+    warnings,
     diagnostics,
     suppressedIssues,
     suppressedOccurrences,
     cancelled,
+    workersUsed: effectiveConcurrency,
   };
 }

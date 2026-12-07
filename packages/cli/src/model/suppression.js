@@ -25,9 +25,12 @@ function fileText(filesByPath, path) {
 }
 
 function selectorMatches(selectors, issue) {
+  const slashIndex = issue.checker.indexOf("/");
+  const parentName = slashIndex > 0 ? issue.checker.slice(0, slashIndex) : undefined;
   return (
     selectors.includes("all") ||
     selectors.includes(issue.checker) ||
+    (parentName !== undefined && selectors.includes(parentName)) ||
     (issue.issueId !== undefined && selectors.includes(issue.issueId))
   );
 }
@@ -77,8 +80,6 @@ export function applySuppression(issues, filesByPath, ignoreMarker = "@chekr-ign
   const suppressedOccurrences = [];
   for (const issueId of [...byId.keys()].sort(compareStrings)) {
     const fragments = byId.get(issueId);
-    // Coalesce only for the suppression decision. Active fragments remain
-    // unaggregated for the engine's canonical aggregation stage.
     const merged = aggregateIssues(fragments)[0];
     const activeOccurrences = [];
     const matchingOccurrences = [];
