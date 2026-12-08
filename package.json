@@ -49,15 +49,15 @@
     "build": "tsgo -p tsconfig.json"
   },
   "dependencies": {
-    "ignore": "^7.0.0"
+    "ignore": "^7.0.17"
   },
   "devDependencies": {
-    "@babel/parser": "^7.28.0",
-    "@biomejs/biome": "^2.0.0",
-    "@types/node": "^22.0.0",
-    "@typescript/native-preview": "^7.0.0-dev",
-    "typescript": "^5.8.3",
-    "vitest": "3.2.4"
+    "@babel/parser": "^8.1.5",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.11",
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2",
+    "typescript": "^7.0.2",
+    "vitest": "5.1.2"
   },
   "private": true,
   "license": "MIT",

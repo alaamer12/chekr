@@ -196,16 +196,12 @@ describe("groupIssues explicit overrides", () => {
     }
   });
 
-  it.each([
-    undefined,
-    null,
-    "rule",
-    {},
-    { by: "file" },
-    { by: "rule", extra: true },
-  ])("rejects invalid grouping %j", (grouping) => {
-    expect(() => groupIssues(explicitIssues, grouping as GroupingConfig)).toThrow(TypeError);
-  });
+  it.each([undefined, null, "rule", {}, { by: "file" }, { by: "rule", extra: true }])(
+    "rejects invalid grouping %j",
+    (grouping) => {
+      expect(() => groupIssues(explicitIssues, grouping as GroupingConfig)).toThrow(TypeError);
+    },
+  );
 });
 
 describe("groupIssues auto", () => {

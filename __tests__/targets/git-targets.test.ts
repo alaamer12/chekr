@@ -217,14 +217,14 @@ describe("resolveTargets Git selection", () => {
     expect(result["indexOnly"]!.map((file) => file.path)).toEqual(["staged.js"]);
   });
 
-  it.each([
-    "changed",
-    "staged",
-  ] as const)("fails explicitly for %s outside a Git repository", async (mode) => {
-    const cwd = await createWorkspace({ "file.js": "content\n" });
+  it.each(["changed", "staged"] as const)(
+    "fails explicitly for %s outside a Git repository",
+    async (mode) => {
+      const cwd = await createWorkspace({ "file.js": "content\n" });
 
-    await expect(
-      resolveTargets({ source: { mode } }, { source: mode }, { cwd: toAbsolutePath(cwd) }),
-    ).rejects.toThrow(`Cannot resolve "${mode}" target outside a valid Git work tree`);
-  });
+      await expect(
+        resolveTargets({ source: { mode } }, { source: mode }, { cwd: toAbsolutePath(cwd) }),
+      ).rejects.toThrow(`Cannot resolve "${mode}" target outside a valid Git work tree`);
+    },
+  );
 });
