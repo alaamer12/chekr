@@ -5,8 +5,8 @@ A CHEKR checker is an ESM JavaScript (`.js`, `.mjs`) or TypeScript (`.ts`, `.mts
 ## TypeScript Checkers (`.ts`)
 
 - **On Bun:** `.ts` / `.mts` files execute natively.
-- **On Node.js 22.6+:** Uses Node's built-in `module.stripTypeScriptTypes` and caches compiled ESM mirrors under `.chekr-cache/ts/<hash>/` so multi-file `.ts` graphs work across `worker_threads` and `child_process`.
-- **On Node.js 18–22.5:** Uses CHEKR's built-in zero-dependency erasable-TypeScript stripper (`interface`, `type`, `import type`, annotations, `as const` objects); non-erasable constructs (`enum`, `namespace`, parameter properties) fail cleanly with `TSL-002`.
+- **On Node.js:** Uses Node's built-in `module.stripTypeScriptTypes` (requires Node 22.13+; CHEKR's `engines` floor is Node 22.18) and caches compiled ESM mirrors under `.chekr-cache/ts/<hash>/` so multi-file `.ts` graphs work across `worker_threads` and `child_process`.
+- **Fallback:** If `module.stripTypeScriptTypes` is unavailable, CHEKR falls back to a zero-dependency erasable-TypeScript stripper (`interface`, `type`, `import type`, annotations, `as const` objects); non-erasable constructs (`enum`, `namespace`, parameter properties) fail cleanly with `TSL-002`. This path is unreachable on supported Node versions.
 
 ```ts
 /**

@@ -1,13 +1,13 @@
 # CHEKR Design Decisions
 
 - **DD-01..DD-16:** vNext core boundaries, `defineConfig`/`defineChecker`, explicit registration, one-read snapshots, canonical issues/occurrences, typed same-line suppression, checker-scoped cache, deterministic grouping, pure reporters, run-local cancellation, no shims.
-- **DD-17:** Leading JSDoc module docstring extraction (`src/core/checkers/docstring.js`).
-- **DD-18:** Hierarchical parent/child families with `familyType: "group"` (parallel) vs `"relationship"` (sequential shared-`prepare`).
-- **DD-19:** Zero-config parallel execution (`concurrency: "auto"`, `isolation: "worker"`) with `process` and `inline` overrides.
-- **DD-20:** Worker-local target snapshot caching by `(targetName, targetFingerprint)`.
-- **DD-21:** Real-time `stderr` live progress tree (`live-renderer.js`) and Biome-style code frames (`terminal.js`).
-- **DD-22:** Zero-dependency stdlib execution core for instant startup and drop-in portability.
-- **DD-23:** Model C Three-Contract error & warning system (`src/errors/`) with segregated 4-part payloads, `internal`/`external` origin, secret redaction, and `{DOMAIN}-{NNN}` catalog (`docs/architecture/error-architecture.md`).
-- **DD-24:** Single closed override composition seam (`src/core/config/compose-overrides.js`) enforcing OCP growth gate, specificity ladder, loud equal-specificity collision (`OVR-002`), zero-leak parent->child scoping, `deepFreeze`, stale-override warnings (`OVR-004`), and secret rejection (`OVR-005`) (`docs/architecture/plugin-architecture.md`).
-- **DD-25:** Multi-runtime TypeScript checker & config support (`src/core/checkers/ts-loader.js`) working seamlessly across Bun, Node 22.6+, and Node 18–22.5 inside main thread, `worker_threads`, and `child_process`.
-- **DD-26:** Canonical result `schemaVersion: 3` adding `warnings[]`, `summary.warnings`, `tree[].language`, and structured error/warning payloads.
+- **DD-17..DD-22:** Leading JSDoc module docstring extraction, `group` vs `relationship` families, zero-config hybrid worker/process pool, worker-local snapshot caching, real-time `stderr` live tree & code frames, stdlib execution core.
+- **DD-23:** Model C Three-Contract error & warning system (`src/errors/`) with segregated 4-part payloads, `internal`/`external` origin, secret redaction, and 35-code catalog (`docs/architecture/error-architecture.md`).
+- **DD-24:** Single closed override composition seam (`src/core/config/compose-overrides.ts`) enforcing specificity ladder, loud equal-specificity collision (`OVR-002`), zero-leak scoping, `deepFreeze`, stale-override warnings (`OVR-004`), and secret rejection (`OVR-005`) (`docs/architecture/plugin-architecture.md`).
+- **DD-25:** Multi-runtime TypeScript checker & config support (`src/core/checkers/ts-loader.ts`) across Bun, Node 22.6+, and Node 18–22.5. *(Runtime floor superseded by DD-31: Node >=22.18.)*
+- **DD-26:** Canonical result `schemaVersion: 3` with `warnings[]`, `summary.warnings`, `tree[].language`, and structured errors.
+- **DD-27:** Full library migration to TypeScript 7 (`tsgo`) with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, and `erasableSyntaxOnly` (zero `any`, zero `enum`).
+- **DD-28:** Opt-in Three-Tier Type System (`src/types/primitives/` -> `brands/` -> `shapes/`) with set-shaped phantom `Brand<N>`, creation points at boundaries, three explicit config variants (`ChekrConfig` / `RunOptionsPatch` / `ResolvedRunConfig`), and compile-time `@ts-expect-error` negative tests (`docs/architecture/typing-architecture.md`).
+- **DD-29:** Correlated parameter inference on `defineChecker` via `InferParameters<TDefs>` so TypeScript checker authors receive fully typed `params` and `prepared` hooks with zero manual casts.
+- **DD-30:** Idempotent root bootstrapper (`init.js`) generating TypeScript 7 `tsconfig.json`, `tsconfig.typecheck.json`, `package.json`, `biome.json`, `vitest.config.ts`, and `.gitignore` on demand in any repository root. *(Superseded by DD-31: the standalone `init.js` artifact was never shipped; consumer bootstrap is `chekr init`.)*
+- **DD-31:** Runtime floor raised to Node.js `>=22.18` (`engines`) so `module.stripTypeScriptTypes` (Node 22.13+) is always available; the erasable fallback stripper in `ts-loader.ts` remains as an unreachable defensive path. The full JS→TS migration also flattened the package layout (`packages/cli` → repo root) and made `src/`, `__tests__/`, `__fixtures__/` TypeScript while checker/config files remain dual-language (JS + TS).

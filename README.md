@@ -10,7 +10,7 @@ CHEKR does not generate checkers, infer requirements, or decide what validation 
 bun add -D @chekr/cli
 ```
 
-Node.js 18 or newer is required.
+Node.js 22.18 or newer is required.
 
 ## Quick start
 

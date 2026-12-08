@@ -1,0 +1,5 @@
+# Error, Warning, Override Integrity & TS Checker Support Summary
+
+- **Error & Warning Architecture (`src/errors/`, `docs/architecture/error-architecture.md`):** Model C (Throw / Result / Neither), segregated 4-part payload (`code`, `internalMessage`, `externalMessage`, `fixMessage`), explicit `internal` vs `external` origin, secret redaction (`redactSensitive`), `--debug` gate, and 32-code `ERROR_CATALOG`.
+- **Plugin & Override Integrity (`src/core/config/compose-overrides.ts`, `docs/architecture/plugin-architecture.md`):** Single closed override seam enforcing specificity ladder (`0..6`), loud equal-specificity collision (`OVR-002`), zero-leak parent->child scoping (`scopeParentLayerToChild`), `deepFreeze`, stale-override warnings (`OVR-004`), and secret rejection (`OVR-005`).
+- **TypeScript Checker Scripts (`src/core/checkers/ts-loader.ts`, `load-checker.ts`, `load-config.ts`, `commands/init.ts`):** Native execution on Bun, `stripTypeScriptTypes` on Node 22.6+, zero-dependency erasable stripper + `.chekr-cache/ts/` mirror on Node 18–22.5, `chekr.config.ts` auto-detection, and `chekr init --ts`.

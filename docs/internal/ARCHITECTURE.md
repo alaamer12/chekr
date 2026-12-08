@@ -1,25 +1,58 @@
-# CHEKR vNext+ Architecture
+# CHEKR TypeScript 7 Architecture
 
-**Status:** Implemented contract baseline (vNext+ parallel runner, structured errors/warnings, plugin override seam, and JS/TS checker support)
+**Status:** Implemented TypeScript 7 (`tsgo`) contract baseline with three-tier typing (`@typing`), structured errors/warnings (`@architecture error`), override composition seam (`@architecture plugin`), and JS/TS checker support.
 
-**Runtime:** Node.js 18+ ESM & Bun
+**Runtime:** Node.js 22.18+ ESM & Bun
+
+**Compiler:** TypeScript 7 (`@typescript/native-preview` / `tsgo`, `erasableSyntaxOnly: true`, `strict: true`)
 
 **Package:** `@chekr/cli`
 
-## 1. Layer Boundaries
+## 1. Package & Layer Boundaries
 
 ```text
-cli/commands -> core, model, reporters, errors
-core         -> contracts, model, errors
-reporters    -> model
-contracts    -> errors (leaf)
-model        -> stdlib only
-errors       -> stdlib only
+src/
+  bin.ts                     # CLI executable entry -> dist/bin.js
+  index.ts                   # Public library exports (defineConfig, defineChecker, run, ChekrError, types)
+  types/                     # Three-tier type system (stdlib-only leaf)
+    primitives/              # Tier 1: raw types confined here
+    brands/                  # Tier 2: domain brands & closed literal sets
+    shapes/                  # Tier 3: records, variants, tagged unions
+    negative-tests.ts        # Compile-time @ts-expect-error proofs
+  errors/                    # Model C error & warning leaf (imports types only)
+  contracts/                 # defineConfig, defineChecker (with InferParameters), parameters
+  model/                     # Normalization, aggregation, grouping, suppression, summary
+  core/
+    cache/                   # Checker-scoped cache (CAC-001 warning on I/O error)
+    checkers/                # docstring.ts, ts-loader.ts, load-checker.ts
+    concurrency/             # limit.ts (bounded concurrency limiter)
+    config/                  # compose-overrides.ts, load-config.ts, resolve-run-config.ts
+    targets/                 # glob.ts, filesystem.ts, git.ts, snapshots.ts, resolve-targets.ts
+    workers/                 # messages.ts, run-unit.ts, worker-entry.ts, process-entry.ts, pool.ts
+    execute.ts
+    engine.ts
+    package-version.ts
+  reporters/                 # agent-json.ts (schemaVersion: 3), terminal.ts (code frames + ERRORS/WARNINGS)
+  cli/                       # parse-argv.ts, help.ts, errors.ts, checkers.ts, run-options.ts, live-renderer.ts, execute.ts
+  commands/                  # init.ts (--ts), list.ts, validate.ts, run.ts
 ```
 
-## 2. Subsystems
+Dependency direction:
 
-- **Error & Warning Subsystem (`src/errors/`):** Model C (Throw / Result / Neither), segregated 4-part payload (`code`, `internalMessage`, `externalMessage`, `fixMessage`), `internal` vs `external` origin, secret redaction, `--debug` gate, and 32-code `ERROR_CATALOG`. See `docs/architecture/error-architecture.md`.
-- **Override Composition Seam (`src/core/config/compose-overrides.js`):** Single closed seam enforcing specificity ladder (`0..6`), equal-specificity collision errors (`OVR-002`), zero-leak parent->child key filtering (`scopeParentLayerToChild`), `deepFreeze`, stale-override warnings (`OVR-004`), and secret rejection (`OVR-005`). See `docs/architecture/plugin-architecture.md`.
-- **JS & TS Checker/Config Loader (`src/core/checkers/ts-loader.js`, `load-checker.js`, `load-config.js`):** Auto-detects `chekr.config.js` / `chekr.config.ts`, resolves `.js`/`.mjs`/`.ts`/`.mts` & `index.{js,ts}` & `.js`->`.ts` imports, runs natively on Bun, uses Node 22.6+ `stripTypeScriptTypes` or Node 18–22.5 erasable stripper with `.chekr-cache/ts/<hash>/` mirrors for worker/subprocess execution.
-- **Parallel Pool & Reporting (`src/core/workers/*`, `src/cli/live-renderer.js`, `src/reporters/*`):** Hybrid `worker_threads` (default) / `child_process` / `inline` pool with worker-local target snapshot caching, real-time `stderr` ANSI progress tree, `schemaVersion: 3` agent JSON, and code-frame terminal reports.
+```text
+cli/commands -> core, model, reporters, contracts, errors, types
+core         -> contracts, model, errors, types
+reporters    -> model, types
+contracts    -> errors, types
+model        -> types
+errors       -> types
+types        -> stdlib only (Tier 1 -> Tier 2 -> Tier 3)
+```
+
+## 2. Subpath Exports (`package.json`)
+
+- `@chekr/cli`: `defineConfig`, `defineChecker`, `run`, `ChekrError`, `ERROR_CATALOG`, `isChekrError`, and all public types.
+- `@chekr/cli/contracts`: `defineChecker`, `defineConfig`, parameter helpers.
+- `@chekr/cli/reporters`: `formatAgentJson`, `renderTerminal`.
+- `@chekr/cli/errors`: `ChekrError`, `createWarning`, `ok`, `err`, `ERROR_CATALOG`, domain factories.
+- `@chekr/cli/types`: Full three-tier types (`primitives`, `brands`, `shapes`).

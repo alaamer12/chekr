@@ -28,7 +28,7 @@ export default defineConfig({
 
 ## Layered Override Integrity & Precedence
 
-All execution settings and checker parameters are composed through `src/core/config/compose-overrides.js` governed by [Plugin & override architecture](architecture/plugin-architecture.md):
+All execution settings and checker parameters are composed through `src/core/config/compose-overrides.ts` governed by [Plugin & override architecture](architecture/plugin-architecture.md):
 
 ```text
 specificity 0   checker / system defaults

@@ -12,7 +12,7 @@
 ## 1. Scope and Goals
 
 - **Problem Solved:** Multi-layer configuration overrides (checker defaults, root registrations, parent-to-child inheritance, named profiles, named invocations, and CLI flags) silently drift, leak undeclared keys across sibling/child boundaries, or accept duplicate conflicting settings unless enforced by a single closed composition seam.
-- **In Scope:** Checker plugin contract (`defineChecker`), parent/child families (`group` vs `relationship`), JS/TS module loading, and layered override composition (`src/core/config/compose-overrides.js`).
+- **In Scope:** Checker plugin contract (`defineChecker`), parent/child families (`group` vs `relationship`), JS/TS module loading, and layered override composition (`src/core/config/compose-overrides.ts`).
 - **Out of Scope:** Remote unsigned plugin marketplaces, runtime code downloads from external URLs, and persistent secret stores.
 
 ---
@@ -25,18 +25,18 @@
 | Child checkers in a family | `0..N` per parent | `2..20` per family | Checker author | Child descriptor in parent `children` (zero host edits) |
 | Parameter definitions | `0..N` per checker | `1..15` per checker | Checker author | `parameters` map on `defineChecker` (zero host edits) |
 | Override layers / scopes | `6` closed specificities | `6` (stable) | Host team | `OVERRIDE_SPECIFICITY` + `composeLayeredOverrides` |
-| Execution isolation modes | `3` (`worker`, `process`, `inline`) | `3` (stable) | Host team | `ISOLATION_MODES` + `src/core/workers/pool.js` |
+| Execution isolation modes | `3` (`worker`, `process`, `inline`) | `3` (stable) | Host team | `ISOLATION_MODES` + `src/core/workers/pool.ts` |
 
 ### OCP Growth Gate — Exact Files Changed per Extension
 
 ```text
 Add checker N (JS or TS):     .chekr/checks/<name>.{js,ts} + chekr.config.{js,ts}
-                              FORBIDDEN: any file in packages/cli/src/
+                              FORBIDDEN: any file in src/
 Add child checker N:          parent checker module (+ optional child override in chekr.config.{js,ts})
-                              FORBIDDEN: compose-overrides.js, resolve-run-config.js, reporters/
+                              FORBIDDEN: compose-overrides.ts, resolve-run-config.ts, src/reporters/
 Add parameter N on checker:   checker's defineChecker({ parameters: { ... } })
-                              FORBIDDEN: cli/parse-argv.js, core/config/, reporters/
-Add override scope / layer:   src/core/config/compose-overrides.js + resolve-run-config.js + tests
+                              FORBIDDEN: src/cli/parse-argv.ts, core/config/, src/reporters/
+Add override scope / layer:   src/core/config/compose-overrides.ts + resolve-run-config.ts + tests
                               (deliberate HOST change; callers never merge raw layers by hand)
 ```
 
@@ -46,7 +46,7 @@ Add override scope / layer:   src/core/config/compose-overrides.js + resolve-run
 
 | Axis | Choice | Payload | Reason | Revisit when |
 |---|---|---|---|---|
-| Host Core, Contracts & Composition Seam | **build-time** | `src/contracts/`, `src/core/config/compose-overrides.js`, `src/errors/` | Closed host contract; prevents untrusted mutation of precedence or security gates | Never — host core remains closed |
+| Host Core, Contracts & Composition Seam | **build-time** | `src/contracts/`, `src/core/config/compose-overrides.ts`, `src/errors/` | Closed host contract; prevents untrusted mutation of precedence or security gates | Never — host core remains closed |
 | Checker Plugin Code (`.js`, `.mjs`, `.ts`, `.mts`) | **runtime (local repo only)** | User-supplied local ESM/TS checker modules registered explicitly in `chekr.config.{js,ts}` | CHEKR's product boundary is executing user-authored project rules in local repos/CI; no remote code fetch | If a signed third-party registry is ever added |
 | Override Layers & Parameter Values | **runtime data** | Plain JSON/primitive values from `chekr.config.{js,ts}`, profiles, invocations, and `--param` | Users tune rules per branch/CI invocation without rebuilding `@chekr/cli` | Never |
 | Defaults | **single-sourced** | Declared once on `defineChecker.parameters.<key>.default` or host defaults | Eliminates default drift between CLI help, `chekr list`, and runtime execution | Never |
