@@ -1,9 +1,65 @@
 {
   "name": "chekr",
   "version": "0.1.0",
-  "private": true,
-  "type": "module",
   "description": "Runner process for user-authored checker modules with grouped AI feedback",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "chekr": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts/index.d.ts",
+      "import": "./dist/contracts/index.js"
+    },
+    "./reporters": {
+      "types": "./dist/reporters/index.d.ts",
+      "import": "./dist/reporters/index.js"
+    },
+    "./errors": {
+      "types": "./dist/errors/index.d.ts",
+      "import": "./dist/errors/index.js"
+    },
+    "./types": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/types/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "lint": "biome check src __tests__ __fixtures__ examples",
+    "lint:fix": "biome check --write src __tests__ __fixtures__ examples",
+    "test": "bun run test:all",
+    "test:all": "vitest run",
+    "typecheck": "tsgo -p tsconfig.typecheck.json --noEmit",
+    "verify:pack": "node scripts/verify-cli-pack.mjs",
+    "smoke": "cd examples/minimal && node ../../dist/bin.js run",
+    "verify": "bun run lint && bun run typecheck && bun run build && bun run test:all",
+    "build": "tsgo -p tsconfig.json"
+  },
+  "dependencies": {
+    "ignore": "^7.0.0"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.28.0",
+    "@biomejs/biome": "^2.0.0",
+    "@types/node": "^22.0.0",
+    "@typescript/native-preview": "^7.0.0-dev",
+    "typescript": "^5.8.3",
+    "vitest": "3.2.4"
+  },
+  "private": true,
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,31 +77,5 @@
     "rules",
     "design-tokens",
     "contract"
-  ],
-  "bin": {
-    "chekr": "./packages/cli/src/bin.js"
-  },
-  "workspaces": [
-    "packages/cli",
-    "examples/snduk-migration"
-  ],
-  "engines": {
-    "node": ">=18"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "^2.0.0",
-    "typescript": "^5.8.3",
-    "vitest": "3.2.4"
-  },
-  "scripts": {
-    "lint": "biome check .",
-    "lint:fix": "biome check --write .",
-    "test": "bun run test:all",
-    "test:cli": "vitest run --config packages/cli/vitest.config.js",
-    "test:all": "bun run test:cli",
-    "typecheck": "tsc -p packages/cli/tsconfig.json",
-    "verify:pack": "node scripts/verify-cli-pack.mjs",
-    "smoke": "cd examples/minimal && node ../../packages/cli/src/bin.js run",
-    "verify": "bun run lint && bun run test:all && bun run smoke && bun run verify:pack"
-  }
+  ]
 }

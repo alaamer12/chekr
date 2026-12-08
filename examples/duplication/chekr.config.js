@@ -1,4 +1,4 @@
-import { defineConfig } from "../../packages/cli/src/contracts/index.js";
+import { defineConfig } from "../../src/contracts/index.ts";
 
 export default defineConfig({
   targets: {
@@ -12,7 +12,7 @@ export default defineConfig({
   },
   checkers: {
     "function-duplication": {
-      module: "../../packages/cli/__fixtures__/duplication",
+      module: "../../__fixtures__/duplication",
       target: "source",
     },
   },

@@ -1,7 +1,16 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.3/schema.json",
   "files": {
-    "includes": ["packages/**", "!packages/cli/__tests__/reporters/goldens/*.json"]
+    "includes": [
+      "src/**",
+      "__tests__/**",
+      "__fixtures__/**",
+      "examples/**",
+      "scripts/**",
+      "!__tests__/reporters/goldens/*.json",
+      "!**/.chekr-cache/**",
+      "!**/.chekr-graph/**"
+    ]
   },
   "formatter": {
     "enabled": true,

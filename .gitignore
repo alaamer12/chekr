@@ -266,3 +266,4 @@ site/
 
 # Benchmarks
 scratch/benchmark-cgc/
+.chekr-cache/

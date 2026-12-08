@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@features/*": ["packages/features/*"],
+      "@primitives/*": ["packages/primitives/src/*"]
+    }
+  }
+}

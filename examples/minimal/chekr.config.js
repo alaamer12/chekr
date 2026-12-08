@@ -1,4 +1,4 @@
-import { defineConfig } from "../../packages/cli/src/contracts/index.js";
+import { defineConfig } from "../../src/contracts/index.ts";
 
 export default defineConfig({
   targets: {

@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "packages", "cli");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const output = execFileSync("bun", ["pm", "pack", "--dry-run", "--ignore-scripts"], {
-  cwd: CLI,
+  cwd: ROOT,
   encoding: "utf8",
 });
 const files = new Set(
@@ -12,14 +12,15 @@ const files = new Set(
 );
 
 const required = [
-  "src/bin.js",
-  "src/index.js",
-  "src/contracts/index.js",
-  "src/core/engine.js",
-  "src/core/execute.js",
-  "src/model/index.js",
-  "src/reporters/index.js",
-  "types/contracts.d.ts",
+  "dist/bin.js",
+  "dist/index.js",
+  "dist/index.d.ts",
+  "dist/contracts/index.js",
+  "dist/contracts/index.d.ts",
+  "dist/core/engine.js",
+  "dist/core/execute.js",
+  "dist/model/index.js",
+  "dist/reporters/index.js",
 ];
 
 for (const file of required) {
@@ -29,8 +30,8 @@ for (const file of required) {
 }
 
 for (const file of files) {
-  if (file.startsWith("src/lib/") || file.startsWith("src/argv/") || file === "src/engine.js") {
-    throw new Error(`Package still contains legacy path ${file}\n${output}`);
+  if (file.startsWith("src/") || file.startsWith("__tests__/") || file.startsWith("__fixtures__/")) {
+    throw new Error(`Package still contains source path ${file}\n${output}`);
   }
 }
 

@@ -1,0 +1,8 @@
+{
+  "name": "@snduk/mobile",
+  "private": true,
+  "dependencies": {
+    "react": "catalog:",
+    "react-native": "catalog:"
+  }
+}
