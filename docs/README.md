@@ -8,6 +8,7 @@
 | [CLI reference](CLI.md) | Commands (`run`, `list`, `validate`, `init --ts`), flags (`--debug`), live stderr progress, terminal/agent output, and exit codes |
 | [Checker authoring](RULE_AUTHORING.md) | `defineChecker` in TypeScript & JavaScript with automatic parameter inference, module docstrings, `group` vs `relationship` families |
 | [Contributing](CONTRIBUTING.md) | Repo setup, TypeScript 7 (`tsgo`) build & typecheck, architecture rules, and packaging |
+| [Benchmarks](BENCHMARKS.md) | Measured cold/warm run times across V1 → V2 → V2.1, workload shapes, and reproduction via `scripts/bench.mjs` |
 
 ## Architecture & internal specifications
 
