@@ -316,7 +316,12 @@ export async function executeCheckers(
             const skipped = skippedOutcomeForUnit(unit, "cancelled");
             resultsByIndex[index] = skipped;
             for (const s of skipped.summaries) {
-              onEvent?.({ type: "checker-end", checker: s.name, summary: s, workerId: toWorkerId(0) });
+              onEvent?.({
+                type: "checker-end",
+                checker: s.name,
+                summary: s,
+                workerId: toWorkerId(0),
+              });
             }
             return;
           }
@@ -324,7 +329,12 @@ export async function executeCheckers(
             const skipped = skippedOutcomeForUnit(unit, "fail-fast");
             resultsByIndex[index] = skipped;
             for (const s of skipped.summaries) {
-              onEvent?.({ type: "checker-end", checker: s.name, summary: s, workerId: toWorkerId(0) });
+              onEvent?.({
+                type: "checker-end",
+                checker: s.name,
+                summary: s,
+                workerId: toWorkerId(0),
+              });
             }
             return;
           }
@@ -352,7 +362,9 @@ export async function executeCheckers(
                 }
                 if (
                   failFast &&
-                  hitOutcome.summaries.some((item) => item.status === "failed" || item.status === "error")
+                  hitOutcome.summaries.some(
+                    (item) => item.status === "failed" || item.status === "error",
+                  )
                 ) {
                   failFastTriggered = true;
                 }
@@ -374,8 +386,11 @@ export async function executeCheckers(
             const startTime = performance.now();
             const allEntries = indexedTargets.entriesByTarget[unit.target] ?? [];
             const presentEntries = allEntries.filter(
-              (e): e is IndexedFileEntry & { readonly contentHash: NonNullable<IndexedFileEntry["contentHash"]> } =>
-                e.status === "present" && e.contentHash !== null,
+              (
+                e,
+              ): e is IndexedFileEntry & {
+                readonly contentHash: NonNullable<IndexedFileEntry["contentHash"]>;
+              } => e.status === "present" && e.contentHash !== null,
             );
             const scopeKey = fileScopeCacheKey(unit, version, envFingerprint);
             const cachedMap = store.getFileResultsBatch(
@@ -444,14 +459,22 @@ export async function executeCheckers(
                 JSON.stringify(mergedOutcome),
               );
               resultsByIndex[index] = mergedOutcome;
-              onEvent?.({ type: "checker-end", checker: unit.name, summary, workerId: toWorkerId(0) });
+              onEvent?.({
+                type: "checker-end",
+                checker: unit.name,
+                summary,
+                workerId: toWorkerId(0),
+              });
               if (failFast && summary.status === "failed") failFastTriggered = true;
               return;
             }
 
             if (cachedMap.size > 0) {
               // Partial incremental run: hydrate & scan ONLY the changed/uncached files!
-              const subsetSnapshots = await indexedTargets.hydrateSubset(unit.target, uncachedEntries);
+              const subsetSnapshots = await indexedTargets.hydrateSubset(
+                unit.target,
+                uncachedEntries,
+              );
               const subsetFingerprint = targetFingerprintFromSnapshots(subsetSnapshots);
               const partialOutcome = await pool.submit({
                 unit,

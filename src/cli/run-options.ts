@@ -140,7 +140,9 @@ export async function createRunOptions(
   if (parsed.flags.timeout !== undefined) {
     const parsedTimeout = Number(parsed.flags.timeout);
     if (!Number.isFinite(parsedTimeout) || parsedTimeout <= 0) {
-      throw usageError(`Invalid value for --timeout: "${parsed.flags.timeout}"; expected positive milliseconds`);
+      throw usageError(
+        `Invalid value for --timeout: "${parsed.flags.timeout}"; expected positive milliseconds`,
+      );
     }
     timeoutMs = Math.round(parsedTimeout);
   }

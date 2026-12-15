@@ -141,9 +141,10 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
               : task.issueCount > 0
                 ? paint(`${task.issueCount} issue(s)`, "1;31", color)
                 : paint("0 issues", "2", color);
-          const timing = task.cached === true
-            ? paint("(cached)", "1;36", color)
-            : paint(`(${task.durationMs}ms)`, "2", color);
+          const timing =
+            task.cached === true
+              ? paint("(cached)", "1;36", color)
+              : paint(`(${task.durationMs}ms)`, "2", color);
           const total = task.total || state.totalFiles;
           lines.push(
             `  ${branch} ${icon} ${paddedLabel} ${total}/${total} files  ${progressBar(total, total)}  ${detail} ${timing}`,

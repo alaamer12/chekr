@@ -106,7 +106,10 @@ interface JsonSnapshotPayload {
       readonly lastHitTs: number;
     }
   >;
-  readonly fileResults: Record<string, { readonly outcomeJson: string; readonly lastHitTs: number }>;
+  readonly fileResults: Record<
+    string,
+    { readonly outcomeJson: string; readonly lastHitTs: number }
+  >;
   readonly checkerKv: Record<string, { readonly valueJson: string; readonly lastHitTs: number }>;
 }
 
@@ -133,15 +136,15 @@ async function unlinkQuietly(filePath: string): Promise<void> {
 async function tryOpenSqlite(
   dbPath: string,
 ): Promise<{ readonly backend: CacheBackendKind; readonly db: SqliteDatabaseLike } | undefined> {
-  const isBun = Boolean(
-    (process.versions as Readonly<Record<string, string | undefined>>)["bun"],
-  );
+  const isBun = Boolean((process.versions as Readonly<Record<string, string | undefined>>)["bun"]);
 
   if (isBun) {
     try {
       const modName = "bun:sqlite";
       const mod = (await import(modName)) as {
-        readonly Database?: new (path: string) => {
+        readonly Database?: new (
+          path: string,
+        ) => {
           exec(sql: string): void;
           query(sql: string): SqliteStatement;
           close(): void;
@@ -249,7 +252,14 @@ export class ChekrIndexStore {
     if (opened !== undefined) {
       try {
         configureAndVerifySqlite(opened.db);
-        return new ChekrIndexStore(opened.backend, dbPath, jsonPath, opened.db, emptySnapshot(), false);
+        return new ChekrIndexStore(
+          opened.backend,
+          dbPath,
+          jsonPath,
+          opened.db,
+          emptySnapshot(),
+          false,
+        );
       } catch {
         try {
           opened.db.close();
@@ -411,7 +421,9 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       this.db
-        .prepare("INSERT OR REPLACE INTO checker_meta(cache_key, meta_json, last_hit_ts) VALUES (?, ?, ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO checker_meta(cache_key, meta_json, last_hit_ts) VALUES (?, ?, ?)",
+        )
         .run(cacheKey, metaJson, now);
       return;
     }
@@ -558,7 +570,9 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       const row = this.db
-        .prepare("SELECT value_json, last_hit_ts FROM checker_kv WHERE scope_key = ? AND item_key = ?")
+        .prepare(
+          "SELECT value_json, last_hit_ts FROM checker_kv WHERE scope_key = ? AND item_key = ?",
+        )
         .get(scopeKey, itemKey);
       if (row === undefined) return undefined;
       if (now - Number(row["last_hit_ts"]) > TOUCH_INTERVAL_MS) {
@@ -624,9 +638,7 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       if (!force) {
-        const lastRow = this.db
-          .prepare("SELECT value FROM meta WHERE key = 'last_prune_ts'")
-          .get();
+        const lastRow = this.db.prepare("SELECT value FROM meta WHERE key = 'last_prune_ts'").get();
         const lastPrune = lastRow !== undefined ? Number(lastRow["value"]) : 0;
         if (Number.isFinite(lastPrune) && now - lastPrune < PRUNE_INTERVAL_MS) {
           return;
@@ -634,30 +646,40 @@ export class ChekrIndexStore {
       }
 
       this.inTransaction(() => {
-        this.db!.prepare("DELETE FROM file_index WHERE last_seen_ts < ?").run(cutoff);
-        this.db!.prepare("DELETE FROM checker_meta WHERE last_hit_ts < ?").run(cutoff);
-        this.db!.prepare("DELETE FROM unit_outcomes WHERE last_hit_ts < ?").run(cutoff);
-        this.db!.prepare("DELETE FROM file_results WHERE last_hit_ts < ?").run(cutoff);
-        this.db!.prepare("DELETE FROM checker_kv WHERE last_hit_ts < ?").run(cutoff);
+        this.db?.prepare("DELETE FROM file_index WHERE last_seen_ts < ?").run(cutoff);
+        this.db?.prepare("DELETE FROM checker_meta WHERE last_hit_ts < ?").run(cutoff);
+        this.db?.prepare("DELETE FROM unit_outcomes WHERE last_hit_ts < ?").run(cutoff);
+        this.db?.prepare("DELETE FROM file_results WHERE last_hit_ts < ?").run(cutoff);
+        this.db?.prepare("DELETE FROM checker_kv WHERE last_hit_ts < ?").run(cutoff);
 
-        this.db!.prepare(
-          "DELETE FROM file_index WHERE abs_path NOT IN (SELECT abs_path FROM file_index ORDER BY last_seen_ts DESC LIMIT ?)",
-        ).run(MAX_FILE_INDEX);
-        this.db!.prepare(
-          "DELETE FROM checker_meta WHERE cache_key NOT IN (SELECT cache_key FROM checker_meta ORDER BY last_hit_ts DESC LIMIT ?)",
-        ).run(MAX_CHECKER_META);
-        this.db!.prepare(
-          "DELETE FROM unit_outcomes WHERE cache_key NOT IN (SELECT cache_key FROM unit_outcomes ORDER BY last_hit_ts DESC LIMIT ?)",
-        ).run(MAX_UNIT_OUTCOMES);
-        this.db!.prepare(
-          "DELETE FROM file_results WHERE rowid NOT IN (SELECT rowid FROM file_results ORDER BY last_hit_ts DESC LIMIT ?)",
-        ).run(MAX_FILE_RESULTS);
-        this.db!.prepare(
-          "DELETE FROM checker_kv WHERE rowid NOT IN (SELECT rowid FROM checker_kv ORDER BY last_hit_ts DESC LIMIT ?)",
-        ).run(MAX_CHECKER_KV);
-        this.db!.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('last_prune_ts', ?)").run(
-          String(now),
-        );
+        this.db
+          ?.prepare(
+            "DELETE FROM file_index WHERE abs_path NOT IN (SELECT abs_path FROM file_index ORDER BY last_seen_ts DESC LIMIT ?)",
+          )
+          .run(MAX_FILE_INDEX);
+        this.db
+          ?.prepare(
+            "DELETE FROM checker_meta WHERE cache_key NOT IN (SELECT cache_key FROM checker_meta ORDER BY last_hit_ts DESC LIMIT ?)",
+          )
+          .run(MAX_CHECKER_META);
+        this.db
+          ?.prepare(
+            "DELETE FROM unit_outcomes WHERE cache_key NOT IN (SELECT cache_key FROM unit_outcomes ORDER BY last_hit_ts DESC LIMIT ?)",
+          )
+          .run(MAX_UNIT_OUTCOMES);
+        this.db
+          ?.prepare(
+            "DELETE FROM file_results WHERE rowid NOT IN (SELECT rowid FROM file_results ORDER BY last_hit_ts DESC LIMIT ?)",
+          )
+          .run(MAX_FILE_RESULTS);
+        this.db
+          ?.prepare(
+            "DELETE FROM checker_kv WHERE rowid NOT IN (SELECT rowid FROM checker_kv ORDER BY last_hit_ts DESC LIMIT ?)",
+          )
+          .run(MAX_CHECKER_KV);
+        this.db
+          ?.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('last_prune_ts', ?)")
+          .run(String(now));
       });
       return;
     }

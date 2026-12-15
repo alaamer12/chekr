@@ -351,7 +351,9 @@ export function validateConfigRuntime(config: unknown): ChekrConfig {
   }
   if (
     config["timeoutMs"] !== undefined &&
-    (typeof config["timeoutMs"] !== "number" || !Number.isFinite(config["timeoutMs"]) || config["timeoutMs"] <= 0)
+    (typeof config["timeoutMs"] !== "number" ||
+      !Number.isFinite(config["timeoutMs"]) ||
+      config["timeoutMs"] <= 0)
   ) {
     throw new TypeError("config.timeoutMs must be a positive number");
   }

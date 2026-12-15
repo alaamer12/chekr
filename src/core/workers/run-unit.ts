@@ -558,7 +558,13 @@ export async function runExecutionUnit(
         }
       }
 
-      if (!failFast && !signal.aborted && !cancelled && !stopRemaining && unit.children.length > 1) {
+      if (
+        !failFast &&
+        !signal.aborted &&
+        !cancelled &&
+        !stopRemaining &&
+        unit.children.length > 1
+      ) {
         // Run independent relationship children concurrently against shared read-only parentPrepared
         const childOutcomes = await mapConcurrent(
           unit.children,

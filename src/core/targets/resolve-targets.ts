@@ -37,7 +37,9 @@ export interface ResolvedIndexedTargets {
     targetName: string,
     subset: readonly IndexedFileEntry[],
   ) => Promise<readonly FileSnapshot[]>;
-  readonly hydratePaths: (relPaths: ReadonlySet<string>) => Promise<Readonly<Record<string, string>>>;
+  readonly hydratePaths: (
+    relPaths: ReadonlySet<string>,
+  ) => Promise<Readonly<Record<string, string>>>;
 }
 
 export async function resolveIndexedTargets(
@@ -87,7 +89,8 @@ export async function resolveIndexedTargets(
   const pathsByTarget = await Promise.all(
     selectedTargets.map(async ([targetName, selectedMode]) => {
       signal.throwIfAborted();
-      const definition = targetDefinitions[targetName]!;
+      const definition = targetDefinitions[targetName];
+      if (definition === undefined) throw new Error(`Unknown target: ${targetName}`);
       const mode = selectedMode ?? definition.mode ?? "full";
       const root = toAbsolutePath(path.resolve(cwd, definition.root ?? "."));
 
@@ -160,7 +163,12 @@ export async function resolveIndexedTargets(
       const existing = hydratedTargetsCache.get(targetName);
       if (existing !== undefined) return existing;
       const entries = entriesByTarget[targetName] ?? [];
-      const pending = hydrateIndexedEntries(entries, signal, FILE_STAT_CONCURRENCY, sharedHydrateCaches);
+      const pending = hydrateIndexedEntries(
+        entries,
+        signal,
+        FILE_STAT_CONCURRENCY,
+        sharedHydrateCaches,
+      );
       hydratedTargetsCache.set(targetName, pending);
       return pending;
     },

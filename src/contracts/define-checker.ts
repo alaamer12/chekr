@@ -1,7 +1,7 @@
 import {
   type AnyCheckerDescriptor,
-  type CheckerDescriptor,
   CHECKER_SCOPES,
+  type CheckerDescriptor,
   FAMILY_TYPES,
   ISOLATION_MODES,
   isCheckerScope,

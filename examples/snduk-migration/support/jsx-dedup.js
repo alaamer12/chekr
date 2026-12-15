@@ -424,7 +424,7 @@ export function buildToken(node, level, matchMode) {
 }
 
 export function serializeNode(node, level, matchMode, depth = 0) {
-  if (depth > 50) return node.tag + " > …";
+  if (depth > 50) return `${node.tag} > …`;
   const token = buildToken(node, level, matchMode);
   const childSigs = node.children.map((c) => serializeNode(c, level, matchMode, depth + 1));
   const textSigs = level === 3 ? node.text.map((t) => `'${escapeText(t)}'`) : [];

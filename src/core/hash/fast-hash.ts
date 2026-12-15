@@ -92,10 +92,7 @@ export function initFastHash(): Promise<FastHashBackend> {
       };
       if (typeof wasmFactory.default === "function") {
         const instance = await wasmFactory.default();
-        if (
-          typeof instance.h64Raw === "function" &&
-          typeof instance.h64ToString === "function"
-        ) {
+        if (typeof instance.h64Raw === "function" && typeof instance.h64ToString === "function") {
           const h64Raw = instance.h64Raw;
           const h64ToString = instance.h64ToString;
           activeDriver = {

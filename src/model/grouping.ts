@@ -158,10 +158,11 @@ function createCluster(issues: readonly CanonicalIssue[]): Cluster {
     issues.length <= 1
       ? issues
       : [...issues].sort((left, right) => compareStrings(left.id, right.id));
-  const minId = sortedIssues[0]!.id;
+  const firstIssue = sortedIssues[0];
+  if (firstIssue === undefined) throw new Error("Cannot create a cluster from zero issues");
   return {
     issues: sortedIssues,
-    minId,
+    minId: firstIssue.id,
     features: clusterFeatures(sortedIssues),
     version: 0,
     active: true,
@@ -299,11 +300,12 @@ function autoGroupsForSeverity(issues: readonly CanonicalIssue[]): Cluster[] {
   // Mathematical exactness fast path:
   // checker (30) + rule (25) = 55 >= AUTO_GROUP_THRESHOLD (50), invariant under all merges.
   // When all issues in this severity share (checker, rule), they ALWAYS collapse to 1 cluster in O(N)!
-  const first = issues[0]!;
+  const first = issues[0];
+  if (first === undefined) return [];
   let allSameCheckerRule = true;
   for (let i = 1; i < issues.length; i += 1) {
-    const cur = issues[i]!;
-    if (cur.checker !== first.checker || cur.rule !== first.rule) {
+    const cur = issues[i];
+    if (cur === undefined || cur.checker !== first.checker || cur.rule !== first.rule) {
       allSameCheckerRule = false;
       break;
     }
@@ -436,11 +438,11 @@ export function groupIssues(
   const canonical = options.alreadyAggregated === true ? issues : aggregateIssues(issues);
   if (grouping === "auto") return autoGroups(canonical);
   if (grouping === "none") return explicitGroups(canonical, grouping);
-  if (isRecord(grouping) && isExplicitGroupingMode(grouping["by"])) {
+  if (isRecord(grouping) && isExplicitGroupingMode(grouping.by)) {
     if (Object.keys(grouping).some((key) => key !== "by")) {
       throw new TypeError("Explicit grouping objects may contain only the by field.");
     }
-    return explicitGroups(canonical, { by: grouping["by"] });
+    return explicitGroups(canonical, { by: grouping.by });
   }
   assertRecord(grouping, "grouping");
   throw new TypeError('grouping must be "auto", "none", or { by: a supported explicit mode }.');

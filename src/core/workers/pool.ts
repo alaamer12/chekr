@@ -41,7 +41,10 @@ function neededTargetNames(unit: ExecutionUnit): readonly string[] {
   return [...names];
 }
 
-export function skippedOutcomeForUnit(unit: ExecutionUnit, reason: SkipReason): UnitExecutionOutcome {
+export function skippedOutcomeForUnit(
+  unit: ExecutionUnit,
+  reason: SkipReason,
+): UnitExecutionOutcome {
   if (unit.kind === "relationship") {
     const summaries: CheckerSummary[] = [];
     if (unit.runParent) {
@@ -434,7 +437,9 @@ export function createExecutionPool(options: CreatePoolOptions): ExecutionPool {
   }
 
   function wakeWaiter(kind: "worker" | "process"): void {
-    const waiter = waitersByKind[kind].shift() ?? waitersByKind[kind === "worker" ? "process" : "worker"].shift();
+    const waiter =
+      waitersByKind[kind].shift() ??
+      waitersByKind[kind === "worker" ? "process" : "worker"].shift();
     waiter?.();
   }
 

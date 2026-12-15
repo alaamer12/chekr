@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { cacheIoWarning } from "../../errors/index.ts";
 import type {
   AbsolutePath,
@@ -107,7 +107,9 @@ export function createCheckerCache(options: CreateCheckerCacheOptions): CheckerC
         }
       },
 
-      async getMany<TValue = unknown>(keys: readonly string[]): Promise<ReadonlyMap<string, TValue>> {
+      async getMany<TValue = unknown>(
+        keys: readonly string[],
+      ): Promise<ReadonlyMap<string, TValue>> {
         const out = new Map<string, TValue>();
         const missing: string[] = [];
         for (const key of keys) {

@@ -247,9 +247,7 @@ function serializeTreeNode(node: CheckerTreeNode): SerializedCheckerTreeNode {
     ...(node.scope !== undefined ? { scope: node.scope } : {}),
     ...(node.cache !== undefined ? { cache: node.cache } : {}),
     hasRun: typeof node.definition.run === "function",
-    ...(node.definition.parameters !== undefined
-      ? { parameters: node.definition.parameters }
-      : {}),
+    ...(node.definition.parameters !== undefined ? { parameters: node.definition.parameters } : {}),
     children: node.children.map(serializeTreeNode),
   };
 }
@@ -289,7 +287,9 @@ function hydrateStubTreeNode(node: SerializedCheckerTreeNode): CheckerTreeNode {
   };
 }
 
-async function statGraphFiles(graph: readonly ModuleGraphFile[]): Promise<readonly GraphFileStat[]> {
+async function statGraphFiles(
+  graph: readonly ModuleGraphFile[],
+): Promise<readonly GraphFileStat[]> {
   return Promise.all(
     graph.map(async (entry): Promise<GraphFileStat> => {
       const info = await stat(entry.file, { bigint: true });
