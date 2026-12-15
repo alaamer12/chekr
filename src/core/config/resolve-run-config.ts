@@ -47,7 +47,7 @@ import {
   toWorkerCount,
   type WorkerCount,
 } from "../../types/index.ts";
-import { loadChecker } from "../checkers/load-checker.ts";
+import { type LoadCheckerOptions, loadChecker } from "../checkers/load-checker.ts";
 import {
   composeLayeredOverrides,
   deepFreeze,
@@ -250,6 +250,7 @@ interface GlobalExecutionSettings extends Record<string, unknown> {
 export async function resolveRunConfig(
   config: ChekrConfig,
   options: RunOptionsPatch = {},
+  loaderOptions: LoadCheckerOptions = {},
 ): Promise<ResolvedRunConfig> {
   validateConfigRuntime(config);
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
@@ -371,7 +372,7 @@ export async function resolveRunConfig(
 
   const loadedRoots = await Promise.all(
     candidateRegistrations.map(async ([name, registration]) => {
-      const loaded = await loadChecker(registration.module, cwd);
+      const loaded = await loadChecker(registration.module, cwd, loaderOptions);
       if (loaded.definition.name !== name) {
         throw checkerNameMismatchError(name, loaded.definition.name, registration.module);
       }

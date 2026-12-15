@@ -9,6 +9,8 @@ import {
 import type { ChekrIndexStore, FileIndexRecord } from "../cache/sqlite-store.ts";
 import { fastHashBackendName, hashBuffer } from "../hash/fast-hash.ts";
 
+const SEEN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000; // Refresh lastSeenTs at most once per day
+
 export interface IndexedFileEntry {
   readonly absolutePath: string;
   readonly relativePath: RelativePosixPath;
@@ -34,12 +36,13 @@ export type SnapshotReader = (
 
 /**
  * Stat-first incremental file indexer:
- * - Calls `stat(path, { bigint: true })` first.
- * - If `(mtimeNs, size, hashAlgo)` matches the SQLite `file_index`, reuses `contentHash`
- *   with ZERO file reads (Vite-level speed!).
- * - If stat changed (including across `git checkout`, `git rebase`, `git reset`, or manual edits),
- *   reads the file ONCE, computes `xxhash64`, compares against the previous hash to determine
- *   true `changed`, and keeps `preloadedText` in memory so it is NEVER read twice!
+ * - Calls `stat(path, { bigint: true })` once per file.
+ * - Matches `(mtimeNs, ctimeNs, ino, size, hashAlgo)` against SQLite `file_index`.
+ *   Checking `ctimeNs` + `ino` defeats `touch -r` / `cp -p` mtime preservation with
+ *   ZERO extra syscalls!
+ * - Reuses `contentHash` with ZERO file reads when unchanged.
+ * - Reads once + computes `xxhash64` when modified (or after `git checkout`),
+ *   keeping `preloadedText` in memory so it is NEVER read twice.
  */
 export function createIndexedSnapshotReader(ctx: SnapshotIndexContext): SnapshotReader {
   const hashAlgo = fastHashBackendName();
@@ -61,15 +64,26 @@ export function createIndexedSnapshotReader(ctx: SnapshotIndexContext): Snapshot
       try {
         const info = await stat(absolutePath, { bigint: true });
         const mtimeNs = info.mtimeNs.toString();
+        const ctimeNs = info.ctimeNs.toString();
+        const ino = info.ino.toString();
         const size = Number(info.size);
         const prev = ctx.existingIndex.get(absolutePath);
 
         if (
           prev !== undefined &&
           prev.mtimeNs === mtimeNs &&
+          prev.ctimeNs === ctimeNs &&
+          prev.ino === ino &&
           prev.size === size &&
           prev.hashAlgo === hashAlgo
         ) {
+          const now = Date.now();
+          if (now - prev.lastSeenTs > SEEN_REFRESH_INTERVAL_MS) {
+            ctx.updatedRecords.push({
+              ...prev,
+              lastSeenTs: now,
+            });
+          }
           return {
             status: "present" as const,
             contentHash: toContentHash(prev.contentHash),
@@ -85,6 +99,8 @@ export function createIndexedSnapshotReader(ctx: SnapshotIndexContext): Snapshot
         ctx.updatedRecords.push({
           absPath: absolutePath,
           mtimeNs,
+          ctimeNs,
+          ino,
           size,
           contentHash: digest,
           hashAlgo,
@@ -136,88 +152,112 @@ export function createIndexedSnapshotReader(ctx: SnapshotIndexContext): Snapshot
   };
 }
 
+export interface HydrateCaches {
+  readonly textCache: Map<string, Promise<FileText | null>>;
+  readonly snapshotCache: Map<string, Promise<FileSnapshot>>;
+}
+
+export function createHydrateCaches(): HydrateCaches {
+  return {
+    textCache: new Map<string, Promise<FileText | null>>(),
+    snapshotCache: new Map<string, Promise<FileSnapshot>>(),
+  };
+}
+
 /**
- * Hydrate `IndexedFileEntry[]` into full `FileSnapshot[]` ONLY when a checker
- * actually needs to run (cache miss) or when terminal source excerpts are needed.
- * Files already read during hashing reuse `preloadedText` with zero duplicate I/O.
+ * Hydrate `IndexedFileEntry[]` into frozen `FileSnapshot[]`.
+ * When `caches` is shared across overlapping targets (e.g. `source` and `sourceCode`),
+ * identical files share the exact same `FileSnapshot` object reference (zero duplicate RAM
+ * and strict `toBe` identity preservation!).
  */
 export async function hydrateIndexedEntries(
   entries: readonly IndexedFileEntry[],
   signal: AbortSignal,
   concurrency = 64,
+  caches: HydrateCaches = createHydrateCaches(),
 ): Promise<readonly FileSnapshot[]> {
   if (entries.length === 0) return [];
   const { mapConcurrent } = await import("../concurrency/limit.ts");
-  const textCache = new Map<string, Promise<FileText | null>>();
+  const { textCache, snapshotCache } = caches;
 
   const loadText = (entry: IndexedFileEntry): Promise<FileText | null> => {
     if (entry.preloadedText !== null) return Promise.resolve(entry.preloadedText);
     const existing = textCache.get(entry.absolutePath);
     if (existing !== undefined) return existing;
-    const p = readFile(entry.absolutePath, { encoding: "utf8", signal })
+    const pending = readFile(entry.absolutePath, { encoding: "utf8", signal })
       .then((t) => t as FileText)
       .catch((error: unknown) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         if (code === "ABORT_ERR") throw error;
         return null;
       });
-    textCache.set(entry.absolutePath, p);
-    return p;
+    textCache.set(entry.absolutePath, pending);
+    return pending;
   };
 
   return mapConcurrent(
     entries,
     concurrency,
-    async (entry): Promise<FileSnapshot> => {
+    (entry): Promise<FileSnapshot> => {
       signal.throwIfAborted();
-      if (entry.status === "deleted") {
+      const snapKey = `${entry.changed ? "1" : "0"}\0${entry.status}\0${entry.relativePath}\0${entry.absolutePath}`;
+      const existingSnap = snapshotCache.get(snapKey);
+      if (existingSnap !== undefined) return existingSnap;
+
+      const pendingSnap = (async (): Promise<FileSnapshot> => {
+        if (entry.status === "deleted") {
+          return Object.freeze({
+            path: entry.relativePath,
+            text: null,
+            status: "deleted" as const,
+            changed: entry.changed,
+            contentHash: null,
+          });
+        }
+        if (entry.status === "unreadable" || entry.contentHash === null) {
+          return Object.freeze({
+            path: entry.relativePath,
+            text: null,
+            status: "unreadable" as const,
+            changed: entry.changed,
+            contentHash: null,
+          });
+        }
+        const text = await loadText(entry);
+        if (text === null) {
+          return Object.freeze({
+            path: entry.relativePath,
+            text: null,
+            status: "unreadable" as const,
+            changed: entry.changed,
+            contentHash: null,
+          });
+        }
         return Object.freeze({
           path: entry.relativePath,
-          text: null,
-          status: "deleted" as const,
+          text,
+          status: "present" as const,
           changed: entry.changed,
-          contentHash: null,
+          contentHash: entry.contentHash,
         });
-      }
-      if (entry.status === "unreadable" || entry.contentHash === null) {
-        return Object.freeze({
-          path: entry.relativePath,
-          text: null,
-          status: "unreadable" as const,
-          changed: entry.changed,
-          contentHash: null,
-        });
-      }
-      const text = await loadText(entry);
-      if (text === null) {
-        return Object.freeze({
-          path: entry.relativePath,
-          text: null,
-          status: "unreadable" as const,
-          changed: entry.changed,
-          contentHash: null,
-        });
-      }
-      return Object.freeze({
-        path: entry.relativePath,
-        text,
-        status: "present" as const,
-        changed: entry.changed,
-        contentHash: entry.contentHash,
-      });
+      })();
+
+      snapshotCache.set(snapKey, pendingSnap);
+      return pendingSnap;
     },
     { signal },
   );
 }
 
 /**
- * Legacy helper kept for direct callers / existing unit tests.
+ * Backward-compatible helper kept for direct callers / unit tests.
  */
 export function createSnapshotReader() {
   const ctx: SnapshotIndexContext = {
     existingIndex: new Map(),
     updatedRecords: [],
   };
+  const caches = createHydrateCaches();
   const indexedReader = createIndexedSnapshotReader(ctx);
   return async function snapshot(
     absolutePath: string,
@@ -226,7 +266,7 @@ export function createSnapshotReader() {
     signal: AbortSignal,
   ): Promise<FileSnapshot> {
     const entry = await indexedReader(absolutePath, relativePath, changed, signal);
-    const [hydrated] = await hydrateIndexedEntries([entry], signal, 1);
+    const [hydrated] = await hydrateIndexedEntries([entry], signal, 1, caches);
     return (
       hydrated ??
       Object.freeze({

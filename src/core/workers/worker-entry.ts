@@ -40,6 +40,7 @@ parentPort?.on("message", async (message: ParentToWorkerMessage) => {
       failFast,
       debug,
       cacheEnabled,
+      envFingerprint,
       version,
     } = message;
 
@@ -66,6 +67,7 @@ parentPort?.on("message", async (message: ParentToWorkerMessage) => {
         failFast,
         debug,
         cacheEnabled,
+        envFingerprint,
         memory: workerMemory,
         version,
         signal: controller.signal,

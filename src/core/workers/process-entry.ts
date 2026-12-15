@@ -44,6 +44,7 @@ process.on("message", async (message: ParentToWorkerMessage) => {
       failFast,
       debug,
       cacheEnabled,
+      envFingerprint,
       version,
     } = message;
 
@@ -70,6 +71,7 @@ process.on("message", async (message: ParentToWorkerMessage) => {
         failFast,
         debug,
         cacheEnabled,
+        envFingerprint,
         memory: workerMemory,
         version,
         signal: controller.signal,

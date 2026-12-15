@@ -8,6 +8,8 @@ export type CacheBackendKind = "bun:sqlite" | "node:sqlite" | "better-sqlite3" |
 export interface FileIndexRecord {
   readonly absPath: string;
   readonly mtimeNs: string;
+  readonly ctimeNs: string;
+  readonly ino: string;
   readonly size: number;
   readonly contentHash: string;
   readonly hashAlgo: string;
@@ -33,14 +35,27 @@ interface SqliteDatabaseLike {
 }
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS file_index (
   abs_path TEXT PRIMARY KEY,
   mtime_ns TEXT NOT NULL,
+  ctime_ns TEXT NOT NULL,
+  ino TEXT NOT NULL,
   size INTEGER NOT NULL,
   content_hash TEXT NOT NULL,
   hash_algo TEXT NOT NULL,
   last_seen_ts INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_file_index_seen ON file_index(last_seen_ts);
+CREATE TABLE IF NOT EXISTS checker_meta (
+  cache_key TEXT PRIMARY KEY,
+  meta_json TEXT NOT NULL,
+  last_hit_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checker_meta_hit ON checker_meta(last_hit_ts);
 CREATE TABLE IF NOT EXISTS unit_outcomes (
   cache_key TEXT PRIMARY KEY,
   checker_name TEXT NOT NULL,
@@ -69,16 +84,27 @@ CREATE INDEX IF NOT EXISTS idx_checker_kv_hit ON checker_kv(last_hit_ts);
 `;
 
 const MAX_CACHE_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days LRU retention
+const TOUCH_INTERVAL_MS = 60 * 60 * 1000; // Only refresh last_hit_ts if >1h old (0 writes on warm hits!)
+const PRUNE_INTERVAL_MS = 10 * 60 * 1000; // At most one prune sweep every 10 minutes
+const MAX_FILE_INDEX = 200_000;
+const MAX_CHECKER_META = 1_000;
 const MAX_UNIT_OUTCOMES = 2_000;
 const MAX_FILE_RESULTS = 100_000;
 const MAX_CHECKER_KV = 50_000;
 
 interface JsonSnapshotPayload {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
+  lastPruneTs: number;
   readonly fileIndex: Record<string, FileIndexRecord>;
+  readonly checkerMeta: Record<string, { readonly metaJson: string; readonly lastHitTs: number }>;
   readonly unitOutcomes: Record<
     string,
-    { readonly checkerName: string; readonly targetFingerprint: string; readonly outcomeJson: string; readonly lastHitTs: number }
+    {
+      readonly checkerName: string;
+      readonly targetFingerprint: string;
+      readonly outcomeJson: string;
+      readonly lastHitTs: number;
+    }
   >;
   readonly fileResults: Record<string, { readonly outcomeJson: string; readonly lastHitTs: number }>;
   readonly checkerKv: Record<string, { readonly valueJson: string; readonly lastHitTs: number }>;
@@ -86,8 +112,10 @@ interface JsonSnapshotPayload {
 
 function emptySnapshot(): JsonSnapshotPayload {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    lastPruneTs: 0,
     fileIndex: {},
+    checkerMeta: {},
     unitOutcomes: {},
     fileResults: {},
     checkerKv: {},
@@ -109,7 +137,6 @@ async function tryOpenSqlite(
     (process.versions as Readonly<Record<string, string | undefined>>)["bun"],
   );
 
-  // 1. Bun built-in SQLite
   if (isBun) {
     try {
       const modName = "bun:sqlite";
@@ -136,7 +163,6 @@ async function tryOpenSqlite(
     }
   }
 
-  // 2. Node.js 22.5+ / 24+ built-in node:sqlite
   try {
     const modName = "node:sqlite";
     const mod = (await import(modName)) as {
@@ -150,7 +176,6 @@ async function tryOpenSqlite(
     // Node < 22.5 or --no-experimental-sqlite.
   }
 
-  // 3. Optional better-sqlite3
   try {
     const modName = "better-sqlite3";
     const mod = (await import(modName)) as {
@@ -181,9 +206,11 @@ function configureAndVerifySqlite(db: SqliteDatabaseLike): void {
 }
 
 /**
- * Single-writer persistent cache & file-stat index store.
- * Owned by the Main Thread (or standalone checker cache in isolated mode).
- * Supports multi-version content-addressed caching that survives `git checkout`.
+ * Single-writer persistent cache & file-stat index store (Schema v4):
+ * - Zero SQLite writes, zero WAL checkpoints, and zero LRU sweeps on warm read-only hits.
+ * - Includes `ctime_ns` and `ino` in `file_index` to defeat `touch -r` / `cp -p` mtime spoofing.
+ * - Prunes `file_index` alongside `unit_outcomes`, `file_results`, `checker_kv`, and `checker_meta`.
+ * - Self-heals corrupted SQLite databases automatically via `PRAGMA quick_check(1)`.
  */
 export class ChekrIndexStore {
   public readonly backend: CacheBackendKind;
@@ -192,7 +219,7 @@ export class ChekrIndexStore {
   private readonly db: SqliteDatabaseLike | undefined;
   private readonly jsonPath: string;
   private jsonState: JsonSnapshotPayload;
-  private jsonDirty = false;
+  private writeCount = 0;
   private closed = false;
 
   private constructor(
@@ -213,8 +240,8 @@ export class ChekrIndexStore {
 
   public static async open(cwd: AbsolutePath): Promise<ChekrIndexStore> {
     const cacheDir = join(cwd, ".chekr-cache");
-    const dbPath = join(cacheDir, "chekr-v3.db");
-    const jsonPath = join(cacheDir, "chekr-v3-snapshot.json");
+    const dbPath = join(cacheDir, "chekr-v4.db");
+    const jsonPath = join(cacheDir, "chekr-v4-snapshot.json");
     await mkdir(cacheDir, { recursive: true });
 
     let recovered = false;
@@ -224,7 +251,6 @@ export class ChekrIndexStore {
         configureAndVerifySqlite(opened.db);
         return new ChekrIndexStore(opened.backend, dbPath, jsonPath, opened.db, emptySnapshot(), false);
       } catch {
-        // Self-heal corrupted SQLite file (e.g., abrupt crash / power cut)
         try {
           opened.db.close();
         } catch {
@@ -259,15 +285,16 @@ export class ChekrIndexStore {
       }
     }
 
-    // Compact single-file atomic JSON fallback for runtimes without SQLite
     let state = emptySnapshot();
     try {
       const raw = await readFile(jsonPath, "utf8");
       const parsed = JSON.parse(raw) as Partial<JsonSnapshotPayload>;
-      if (parsed.schemaVersion === 1) {
+      if (parsed.schemaVersion === 2) {
         state = {
-          schemaVersion: 1,
+          schemaVersion: 2,
+          lastPruneTs: typeof parsed.lastPruneTs === "number" ? parsed.lastPruneTs : 0,
           fileIndex: parsed.fileIndex ?? {},
+          checkerMeta: parsed.checkerMeta ?? {},
           unitOutcomes: parsed.unitOutcomes ?? {},
           fileResults: parsed.fileResults ?? {},
           checkerKv: parsed.checkerKv ?? {},
@@ -283,7 +310,7 @@ export class ChekrIndexStore {
     return new ChekrIndexStore("json-snapshot", dbPath, jsonPath, undefined, state, recovered);
   }
 
-  // --- Layer 0: Stat-First File Index (Vite-speed skip for unchanged files) ---
+  // --- Layer 0: Stat-First File Index (mtime + ctime + ino + size) ---
 
   public getFileIndexBatch(absPaths: readonly string[]): Map<string, FileIndexRecord> {
     const out = new Map<string, FileIndexRecord>();
@@ -291,7 +318,7 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       const stmt = this.db.prepare(
-        "SELECT abs_path, mtime_ns, size, content_hash, hash_algo, last_seen_ts FROM file_index WHERE abs_path = ?",
+        "SELECT abs_path, mtime_ns, ctime_ns, ino, size, content_hash, hash_algo, last_seen_ts FROM file_index WHERE abs_path = ?",
       );
       for (const absPath of absPaths) {
         const row = stmt.get(absPath);
@@ -299,6 +326,8 @@ export class ChekrIndexStore {
           out.set(absPath, {
             absPath: String(row["abs_path"]),
             mtimeNs: String(row["mtime_ns"]),
+            ctimeNs: String(row["ctime_ns"]),
+            ino: String(row["ino"]),
             size: Number(row["size"]),
             contentHash: String(row["content_hash"]),
             hashAlgo: String(row["hash_algo"]),
@@ -318,16 +347,19 @@ export class ChekrIndexStore {
 
   public upsertFileIndexBatch(records: readonly FileIndexRecord[]): void {
     if (records.length === 0 || this.closed) return;
+    this.writeCount += records.length;
 
     if (this.db !== undefined) {
       const stmt = this.db.prepare(
-        "INSERT OR REPLACE INTO file_index(abs_path, mtime_ns, size, content_hash, hash_algo, last_seen_ts) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO file_index(abs_path, mtime_ns, ctime_ns, ino, size, content_hash, hash_algo, last_seen_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       );
       this.inTransaction(() => {
         for (const rec of records) {
           stmt.run(
             rec.absPath,
             rec.mtimeNs,
+            rec.ctimeNs,
+            rec.ino,
             rec.size,
             rec.contentHash,
             rec.hashAlgo,
@@ -341,10 +373,53 @@ export class ChekrIndexStore {
     for (const rec of records) {
       this.jsonState.fileIndex[rec.absPath] = rec;
     }
-    this.jsonDirty = true;
   }
 
-  // --- Layer 1: Engine-Level Unit Outcome Cache (0 Workers on Warm Hit!) ---
+  // --- Checker Metadata Cache (avoids importing heavy parsers like @babel/parser on warm hits!) ---
+
+  public getCheckerMeta(cacheKey: string): string | undefined {
+    if (this.closed) return undefined;
+    const now = Date.now();
+
+    if (this.db !== undefined) {
+      const row = this.db
+        .prepare("SELECT meta_json, last_hit_ts FROM checker_meta WHERE cache_key = ?")
+        .get(cacheKey);
+      if (row === undefined) return undefined;
+      if (now - Number(row["last_hit_ts"]) > TOUCH_INTERVAL_MS) {
+        this.db
+          .prepare("UPDATE checker_meta SET last_hit_ts = ? WHERE cache_key = ?")
+          .run(now, cacheKey);
+        this.writeCount += 1;
+      }
+      return String(row["meta_json"]);
+    }
+
+    const entry = this.jsonState.checkerMeta[cacheKey];
+    if (entry === undefined) return undefined;
+    if (now - entry.lastHitTs > TOUCH_INTERVAL_MS) {
+      this.jsonState.checkerMeta[cacheKey] = { ...entry, lastHitTs: now };
+      this.writeCount += 1;
+    }
+    return entry.metaJson;
+  }
+
+  public setCheckerMeta(cacheKey: string, metaJson: string): void {
+    if (this.closed) return;
+    const now = Date.now();
+    this.writeCount += 1;
+
+    if (this.db !== undefined) {
+      this.db
+        .prepare("INSERT OR REPLACE INTO checker_meta(cache_key, meta_json, last_hit_ts) VALUES (?, ?, ?)")
+        .run(cacheKey, metaJson, now);
+      return;
+    }
+
+    this.jsonState.checkerMeta[cacheKey] = { metaJson, lastHitTs: now };
+  }
+
+  // --- Layer 1: Engine-Level Unit Outcome Cache (0 Workers, 0 Writes on Warm Hit!) ---
 
   public getUnitOutcome(cacheKey: string): string | undefined {
     if (this.closed) return undefined;
@@ -352,19 +427,24 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       const row = this.db
-        .prepare("SELECT outcome_json FROM unit_outcomes WHERE cache_key = ?")
+        .prepare("SELECT outcome_json, last_hit_ts FROM unit_outcomes WHERE cache_key = ?")
         .get(cacheKey);
       if (row === undefined) return undefined;
-      this.db
-        .prepare("UPDATE unit_outcomes SET last_hit_ts = ? WHERE cache_key = ?")
-        .run(now, cacheKey);
+      if (now - Number(row["last_hit_ts"]) > TOUCH_INTERVAL_MS) {
+        this.db
+          .prepare("UPDATE unit_outcomes SET last_hit_ts = ? WHERE cache_key = ?")
+          .run(now, cacheKey);
+        this.writeCount += 1;
+      }
       return String(row["outcome_json"]);
     }
 
     const entry = this.jsonState.unitOutcomes[cacheKey];
     if (entry === undefined) return undefined;
-    this.jsonState.unitOutcomes[cacheKey] = { ...entry, lastHitTs: now };
-    this.jsonDirty = true;
+    if (now - entry.lastHitTs > TOUCH_INTERVAL_MS) {
+      this.jsonState.unitOutcomes[cacheKey] = { ...entry, lastHitTs: now };
+      this.writeCount += 1;
+    }
     return entry.outcomeJson;
   }
 
@@ -376,6 +456,7 @@ export class ChekrIndexStore {
   ): void {
     if (this.closed) return;
     const now = Date.now();
+    this.writeCount += 1;
 
     if (this.db !== undefined) {
       this.db
@@ -392,10 +473,9 @@ export class ChekrIndexStore {
       outcomeJson,
       lastHitTs: now,
     };
-    this.jsonDirty = true;
   }
 
-  // --- Layer 2: Multi-Version Content-Addressed Per-File Cache (Branch-Switch Safe!) ---
+  // --- Layer 2: Multi-Version Content-Addressed Per-File Cache ---
 
   public getFileResultsBatch(
     scopeKey: string,
@@ -407,25 +487,28 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       const selectStmt = this.db.prepare(
-        "SELECT outcome_json FROM file_results WHERE scope_key = ? AND rel_path = ? AND content_hash = ?",
-      );
-      const touchStmt = this.db.prepare(
-        "UPDATE file_results SET last_hit_ts = ? WHERE scope_key = ? AND rel_path = ? AND content_hash = ?",
+        "SELECT outcome_json, last_hit_ts FROM file_results WHERE scope_key = ? AND rel_path = ? AND content_hash = ?",
       );
       const toTouch: Array<{ readonly relPath: string; readonly contentHash: string }> = [];
       for (const file of files) {
         const row = selectStmt.get(scopeKey, file.relPath, file.contentHash);
         if (row !== undefined) {
           out.set(file.relPath, String(row["outcome_json"]));
-          toTouch.push(file);
+          if (now - Number(row["last_hit_ts"]) > TOUCH_INTERVAL_MS) {
+            toTouch.push(file);
+          }
         }
       }
       if (toTouch.length > 0) {
+        const touchStmt = this.db.prepare(
+          "UPDATE file_results SET last_hit_ts = ? WHERE scope_key = ? AND rel_path = ? AND content_hash = ?",
+        );
         this.inTransaction(() => {
           for (const item of toTouch) {
             touchStmt.run(now, scopeKey, item.relPath, item.contentHash);
           }
         });
+        this.writeCount += toTouch.length;
       }
       return out;
     }
@@ -435,8 +518,10 @@ export class ChekrIndexStore {
       const entry = this.jsonState.fileResults[key];
       if (entry !== undefined) {
         out.set(file.relPath, entry.outcomeJson);
-        this.jsonState.fileResults[key] = { ...entry, lastHitTs: now };
-        this.jsonDirty = true;
+        if (now - entry.lastHitTs > TOUCH_INTERVAL_MS) {
+          this.jsonState.fileResults[key] = { ...entry, lastHitTs: now };
+          this.writeCount += 1;
+        }
       }
     }
     return out;
@@ -445,6 +530,7 @@ export class ChekrIndexStore {
   public setFileResultsBatch(scopeKey: string, entries: readonly FileResultEntry[]): void {
     if (entries.length === 0 || this.closed) return;
     const now = Date.now();
+    this.writeCount += entries.length;
 
     if (this.db !== undefined) {
       const stmt = this.db.prepare(
@@ -462,10 +548,9 @@ export class ChekrIndexStore {
       const key = `${scopeKey}\0${entry.relPath}\0${entry.contentHash}`;
       this.jsonState.fileResults[key] = { outcomeJson: entry.outcomeJson, lastHitTs: now };
     }
-    this.jsonDirty = true;
   }
 
-  // --- Layer 3: Unpoisoned Per-Item Checker KV Cache (NO targetFingerprint in scopeKey!) ---
+  // --- Layer 3: Unpoisoned Per-Item Checker KV Cache ---
 
   public getCheckerKv(scopeKey: string, itemKey: string): string | undefined {
     if (this.closed) return undefined;
@@ -473,20 +558,25 @@ export class ChekrIndexStore {
 
     if (this.db !== undefined) {
       const row = this.db
-        .prepare("SELECT value_json FROM checker_kv WHERE scope_key = ? AND item_key = ?")
+        .prepare("SELECT value_json, last_hit_ts FROM checker_kv WHERE scope_key = ? AND item_key = ?")
         .get(scopeKey, itemKey);
       if (row === undefined) return undefined;
-      this.db
-        .prepare("UPDATE checker_kv SET last_hit_ts = ? WHERE scope_key = ? AND item_key = ?")
-        .run(now, scopeKey, itemKey);
+      if (now - Number(row["last_hit_ts"]) > TOUCH_INTERVAL_MS) {
+        this.db
+          .prepare("UPDATE checker_kv SET last_hit_ts = ? WHERE scope_key = ? AND item_key = ?")
+          .run(now, scopeKey, itemKey);
+        this.writeCount += 1;
+      }
       return String(row["value_json"]);
     }
 
     const key = `${scopeKey}\0${itemKey}`;
     const entry = this.jsonState.checkerKv[key];
     if (entry === undefined) return undefined;
-    this.jsonState.checkerKv[key] = { ...entry, lastHitTs: now };
-    this.jsonDirty = true;
+    if (now - entry.lastHitTs > TOUCH_INTERVAL_MS) {
+      this.jsonState.checkerKv[key] = { ...entry, lastHitTs: now };
+      this.writeCount += 1;
+    }
     return entry.valueJson;
   }
 
@@ -506,6 +596,7 @@ export class ChekrIndexStore {
   ): void {
     if (entries.length === 0 || this.closed) return;
     const now = Date.now();
+    this.writeCount += entries.length;
 
     if (this.db !== undefined) {
       const stmt = this.db.prepare(
@@ -522,22 +613,39 @@ export class ChekrIndexStore {
     for (const [itemKey, valueJson] of entries) {
       this.jsonState.checkerKv[`${scopeKey}\0${itemKey}`] = { valueJson, lastHitTs: now };
     }
-    this.jsonDirty = true;
   }
 
-  // --- Maintenance & Lifecycle ---
+  // --- Throttled LRU Maintenance (Includes file_index & checker_meta!) ---
 
-  public pruneLru(): void {
+  public pruneLru(force = false): void {
     if (this.closed) return;
-    const cutoff = Date.now() - MAX_CACHE_AGE_MS;
+    const now = Date.now();
+    const cutoff = now - MAX_CACHE_AGE_MS;
 
     if (this.db !== undefined) {
+      if (!force) {
+        const lastRow = this.db
+          .prepare("SELECT value FROM meta WHERE key = 'last_prune_ts'")
+          .get();
+        const lastPrune = lastRow !== undefined ? Number(lastRow["value"]) : 0;
+        if (Number.isFinite(lastPrune) && now - lastPrune < PRUNE_INTERVAL_MS) {
+          return;
+        }
+      }
+
       this.inTransaction(() => {
+        this.db!.prepare("DELETE FROM file_index WHERE last_seen_ts < ?").run(cutoff);
+        this.db!.prepare("DELETE FROM checker_meta WHERE last_hit_ts < ?").run(cutoff);
         this.db!.prepare("DELETE FROM unit_outcomes WHERE last_hit_ts < ?").run(cutoff);
         this.db!.prepare("DELETE FROM file_results WHERE last_hit_ts < ?").run(cutoff);
         this.db!.prepare("DELETE FROM checker_kv WHERE last_hit_ts < ?").run(cutoff);
 
-        // Enforce hard table caps via LRU
+        this.db!.prepare(
+          "DELETE FROM file_index WHERE abs_path NOT IN (SELECT abs_path FROM file_index ORDER BY last_seen_ts DESC LIMIT ?)",
+        ).run(MAX_FILE_INDEX);
+        this.db!.prepare(
+          "DELETE FROM checker_meta WHERE cache_key NOT IN (SELECT cache_key FROM checker_meta ORDER BY last_hit_ts DESC LIMIT ?)",
+        ).run(MAX_CHECKER_META);
         this.db!.prepare(
           "DELETE FROM unit_outcomes WHERE cache_key NOT IN (SELECT cache_key FROM unit_outcomes ORDER BY last_hit_ts DESC LIMIT ?)",
         ).run(MAX_UNIT_OUTCOMES);
@@ -547,39 +655,48 @@ export class ChekrIndexStore {
         this.db!.prepare(
           "DELETE FROM checker_kv WHERE rowid NOT IN (SELECT rowid FROM checker_kv ORDER BY last_hit_ts DESC LIMIT ?)",
         ).run(MAX_CHECKER_KV);
+        this.db!.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('last_prune_ts', ?)").run(
+          String(now),
+        );
       });
       return;
     }
 
-    const pruneRecord = <T extends { readonly lastHitTs: number }>(
+    if (!force && now - this.jsonState.lastPruneTs < PRUNE_INTERVAL_MS) return;
+
+    const pruneRecord = <T>(
       map: Record<string, T>,
+      getTs: (item: T) => number,
       limit: number,
     ): void => {
-      const entries = Object.entries(map).filter(([, v]) => v.lastHitTs >= cutoff);
+      const entries = Object.entries(map).filter(([, v]) => getTs(v) >= cutoff);
       if (entries.length <= limit && entries.length === Object.keys(map).length) return;
-      entries.sort((a, b) => b[1].lastHitTs - a[1].lastHitTs);
+      entries.sort((a, b) => getTs(b[1]) - getTs(a[1]));
       const keep = new Set(entries.slice(0, limit).map(([k]) => k));
       for (const key of Object.keys(map)) {
         if (!keep.has(key)) {
           delete map[key];
-          this.jsonDirty = true;
+          this.writeCount += 1;
         }
       }
     };
 
-    pruneRecord(this.jsonState.unitOutcomes, MAX_UNIT_OUTCOMES);
-    pruneRecord(this.jsonState.fileResults, MAX_FILE_RESULTS);
-    pruneRecord(this.jsonState.checkerKv, MAX_CHECKER_KV);
+    pruneRecord(this.jsonState.fileIndex, (v) => v.lastSeenTs, MAX_FILE_INDEX);
+    pruneRecord(this.jsonState.checkerMeta, (v) => v.lastHitTs, MAX_CHECKER_META);
+    pruneRecord(this.jsonState.unitOutcomes, (v) => v.lastHitTs, MAX_UNIT_OUTCOMES);
+    pruneRecord(this.jsonState.fileResults, (v) => v.lastHitTs, MAX_FILE_RESULTS);
+    pruneRecord(this.jsonState.checkerKv, (v) => v.lastHitTs, MAX_CHECKER_KV);
+    this.jsonState.lastPruneTs = now;
   }
 
   public async flush(): Promise<void> {
-    if (this.closed || this.db !== undefined || !this.jsonDirty) return;
+    if (this.closed || this.db !== undefined || this.writeCount === 0) return;
     const tmp = `${this.jsonPath}.${process.pid}.${randomUUID()}.tmp`;
     try {
       await mkdir(dirname(this.jsonPath), { recursive: true });
       await writeFile(tmp, JSON.stringify(this.jsonState), "utf8");
       await rename(tmp, this.jsonPath);
-      this.jsonDirty = false;
+      this.writeCount = 0;
     } catch {
       await unlinkQuietly(tmp);
     }
@@ -588,14 +705,19 @@ export class ChekrIndexStore {
   public async close(): Promise<void> {
     if (this.closed) return;
     try {
-      this.pruneLru();
-      await this.flush();
-      if (this.db !== undefined) {
-        try {
-          this.db.exec("PRAGMA wal_checkpoint(PASSIVE);");
-        } catch {
-          // Non-fatal checkpoint error.
+      // Zero-write fast close on read-only warm runs!
+      if (this.writeCount > 0) {
+        this.pruneLru(false);
+        await this.flush();
+        if (this.db !== undefined) {
+          try {
+            this.db.exec("PRAGMA wal_checkpoint(PASSIVE);");
+          } catch {
+            // Non-fatal checkpoint error.
+          }
         }
+      }
+      if (this.db !== undefined) {
         this.db.close();
       }
     } finally {

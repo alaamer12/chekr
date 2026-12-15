@@ -42,6 +42,7 @@ export type ParentToWorkerMessage =
       readonly failFast: boolean;
       readonly debug: boolean;
       readonly cacheEnabled: boolean;
+      readonly envFingerprint: string;
       readonly version: PackageVersion;
     }
   | {

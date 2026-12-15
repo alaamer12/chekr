@@ -16,6 +16,7 @@ import {
   toNonNegativeCount,
   toWorkerCount,
 } from "../types/index.ts";
+import { computeEnvDepsFingerprint } from "./cache/env-fingerprint.ts";
 import { RunMemoryCache } from "./cache/run-memory.ts";
 import { ChekrIndexStore } from "./cache/sqlite-store.ts";
 import { loadConfig, resolveRunConfig } from "./config/index.ts";
@@ -111,8 +112,17 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
 
   const debug = options.debug === true || process.env["CHEKR_DEBUG"] === "1";
   const cwd = toAbsolutePath(resolve(options.cwd ?? process.cwd()));
-  const config = await loadConfig(cwd, options.configPath);
-  const resolved = await resolveRunConfig(config, options);
+
+  // Load config + compute lockfile envFingerprint concurrently
+  const [config, envFingerprint] = await Promise.all([
+    loadConfig(cwd, options.configPath),
+    computeEnvDepsFingerprint(cwd),
+  ]);
+
+  const cacheEnabled = (options.cache ?? config.cache ?? true) !== false;
+  const store = cacheEnabled ? await ChekrIndexStore.open(cwd) : undefined;
+  const runMemory = new RunMemoryCache();
+
   const controller = new AbortController();
   const abortFromExternal = (): void => controller.abort(options.signal?.reason);
 
@@ -122,11 +132,13 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
     options.signal?.addEventListener("abort", abortFromExternal, { once: true });
   }
 
-  const cacheEnabled = resolved.cache !== false;
-  const store = cacheEnabled ? await ChekrIndexStore.open(cwd) : undefined;
-  const runMemory = new RunMemoryCache();
-
   try {
+    // Use stat-verified SQLite checker_meta so warm runs NEVER import @babel/parser or heavy deps!
+    const resolved = await resolveRunConfig(config, options, {
+      ...(store !== undefined ? { store, lazyMeta: true } : {}),
+      envFingerprint,
+    });
+
     const indexedTargets = await resolveIndexedTargets(config.targets, resolved.targets, {
       cwd,
       signal: controller.signal,
@@ -155,6 +167,7 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
       failFast: resolved.failFast,
       debug,
       cacheEnabled,
+      envFingerprint,
       ...(resolved.timeoutMs !== undefined ? { timeoutMs: resolved.timeoutMs } : {}),
       ...(store !== undefined ? { store } : {}),
       memory: runMemory,
@@ -166,7 +179,7 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
     });
 
     const issues = aggregateIssues(executed.issues);
-    const groups = groupIssues(issues, resolved.grouping);
+    const groups = groupIssues(issues, resolved.grouping, { alreadyAggregated: true });
     const errors = aggregateErrors(executed.errors, { includeInternal: debug });
     const warnings = aggregateWarnings([...resolved.warnings, ...executed.warnings], {
       includeInternal: debug,
@@ -212,7 +225,6 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
     };
 
     if (options.includeSources === true && issues.length > 0) {
-      // Lazy source hydration: ONLY read files that actually have issues for terminal excerpts!
       const affectedPaths = new Set<string>();
       for (const issue of issues) {
         for (const occ of issue.occurrences) affectedPaths.add(occ.file);

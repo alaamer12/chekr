@@ -120,6 +120,7 @@ interface LeafRunInput {
   readonly signal: AbortSignal;
   readonly debug: boolean;
   readonly cacheEnabled: boolean;
+  readonly envFingerprint: string;
   readonly store?: ChekrIndexStore;
   readonly memory: RunMemoryCache;
   readonly onProgress?: (checker: CheckerName, update: ProgressUpdate) => void;
@@ -158,6 +159,7 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     signal,
     debug,
     cacheEnabled,
+    envFingerprint,
     store,
     memory,
     onProgress,
@@ -215,6 +217,7 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     targetName,
     targetFingerprint,
     version,
+    envFingerprint,
     enabled: cacheEnabled && definition.cache !== false,
     ...(store !== undefined ? { store } : {}),
     onWarning: (warning) => warnings.push(warning),
@@ -358,6 +361,7 @@ export interface RunExecutionUnitOptions {
   readonly failFast: boolean;
   readonly debug?: boolean;
   readonly cacheEnabled?: boolean;
+  readonly envFingerprint?: string;
   readonly store?: ChekrIndexStore;
   readonly memory?: RunMemoryCache;
   readonly version: PackageVersion;
@@ -378,6 +382,7 @@ export async function runExecutionUnit(
     failFast,
     debug = false,
     cacheEnabled = true,
+    envFingerprint = "",
     store,
     memory = new RunMemoryCache(),
     version,
@@ -411,6 +416,7 @@ export async function runExecutionUnit(
       signal,
       debug,
       cacheEnabled,
+      envFingerprint,
       ...(store !== undefined ? { store } : {}),
       memory,
       ...(onProgress !== undefined ? { onProgress } : {}),
@@ -449,6 +455,7 @@ export async function runExecutionUnit(
     targetName: unit.target,
     targetFingerprint: fingerprintsByTarget[unit.target] ?? ("" as TargetFingerprint),
     version,
+    envFingerprint,
     enabled: cacheEnabled && unit.cache !== false,
     ...(store !== undefined ? { store } : {}),
     onWarning: (warning) => warnings.push(warning),
@@ -527,6 +534,7 @@ export async function runExecutionUnit(
           signal,
           debug,
           cacheEnabled,
+          envFingerprint,
           ...(store !== undefined ? { store } : {}),
           memory,
           ...(onProgress !== undefined ? { onProgress } : {}),
@@ -580,6 +588,7 @@ export async function runExecutionUnit(
               signal,
               debug,
               cacheEnabled,
+              envFingerprint,
               ...(store !== undefined ? { store } : {}),
               memory,
               ...(onProgress !== undefined ? { onProgress } : {}),
@@ -650,6 +659,7 @@ export async function runExecutionUnit(
             signal,
             debug,
             cacheEnabled,
+            envFingerprint,
             ...(store !== undefined ? { store } : {}),
             memory,
             ...(onProgress !== undefined ? { onProgress } : {}),

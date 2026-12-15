@@ -61,13 +61,15 @@ function targetFingerprintFromSnapshots(files: readonly FileSnapshot[]): TargetF
 function unitL1CacheKey(
   unit: ExecutionUnit,
   version: PackageVersion,
+  envFingerprint: string,
   fingerprintsByTarget: Readonly<Record<string, TargetFingerprint>>,
 ): string {
   if (unit.kind === "relationship") {
     return hashString(
       stableStringify({
-        v: 3,
+        v: 4,
         version,
+        envFingerprint,
         kind: unit.kind,
         name: unit.name,
         sourceHash: unit.sourceHash,
@@ -87,8 +89,9 @@ function unitL1CacheKey(
   }
   return hashString(
     stableStringify({
-      v: 3,
+      v: 4,
       version,
+      envFingerprint,
       kind: unit.kind,
       name: unit.name,
       sourceHash: unit.sourceHash,
@@ -99,13 +102,18 @@ function unitL1CacheKey(
   );
 }
 
-function fileScopeCacheKey(unit: SingleExecutionUnit, version: PackageVersion): string {
+function fileScopeCacheKey(
+  unit: SingleExecutionUnit,
+  version: PackageVersion,
+  envFingerprint: string,
+): string {
   // Multi-version content-addressed scope key (NO targetFingerprint!):
   // Survives `git checkout` / branch switches in BOTH directions!
   return hashString(
     stableStringify({
-      v: 3,
+      v: 4,
       version,
+      envFingerprint,
       name: unit.name,
       sourceHash: unit.sourceHash,
       params: unit.params,
@@ -198,6 +206,7 @@ export interface ExecuteCheckersOptions {
   readonly failFast: boolean;
   readonly debug?: boolean;
   readonly cacheEnabled?: boolean;
+  readonly envFingerprint?: string;
   readonly timeoutMs?: number;
   readonly store?: ChekrIndexStore;
   readonly memory?: RunMemoryCache;
@@ -223,6 +232,7 @@ export async function executeCheckers(
     failFast,
     debug = false,
     cacheEnabled = true,
+    envFingerprint = "",
     timeoutMs,
     store,
     memory = new RunMemoryCache(),
@@ -268,6 +278,7 @@ export async function executeCheckers(
     maxWorkers: effectiveConcurrency,
     cwd,
     version,
+    envFingerprint,
     ...(store !== undefined ? { store } : {}),
     memory,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -319,7 +330,9 @@ export async function executeCheckers(
           }
 
           const canCacheUnit = isUnitCacheable(unit, cacheEnabled) && store !== undefined;
-          const l1Key = canCacheUnit ? unitL1CacheKey(unit, version, fingerprintsByTarget) : "";
+          const l1Key = canCacheUnit
+            ? unitL1CacheKey(unit, version, envFingerprint, fingerprintsByTarget)
+            : "";
 
           // --- LAYER 1: Engine-Level Unit Outcome Cache (0 Workers, 0 File Reads!) ---
           if (canCacheUnit && store !== undefined) {
@@ -364,7 +377,7 @@ export async function executeCheckers(
               (e): e is IndexedFileEntry & { readonly contentHash: NonNullable<IndexedFileEntry["contentHash"]> } =>
                 e.status === "present" && e.contentHash !== null,
             );
-            const scopeKey = fileScopeCacheKey(unit, version);
+            const scopeKey = fileScopeCacheKey(unit, version, envFingerprint);
             const cachedMap = store.getFileResultsBatch(
               scopeKey,
               presentEntries.map((e) => ({ relPath: e.relativePath, contentHash: e.contentHash })),
@@ -568,7 +581,7 @@ export async function executeCheckers(
               JSON.stringify(outcome),
             );
             if (unit.kind === "single" && unit.scope === "file") {
-              const scopeKey = fileScopeCacheKey(unit, version);
+              const scopeKey = fileScopeCacheKey(unit, version, envFingerprint);
               const targetSnaps = unitTargets[unit.target] ?? [];
               const presentSnaps = targetSnaps.filter((f) => f.status === "present");
               const grouped = groupByFile(

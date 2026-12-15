@@ -175,6 +175,7 @@ interface PendingTask {
   readonly failFast: boolean;
   readonly debug: boolean;
   readonly cacheEnabled: boolean;
+  readonly envFingerprint: string;
   readonly version: PackageVersion;
   readonly timeoutMs: number;
   readonly onProgress?: (checker: CheckerName, update: ProgressUpdate) => void;
@@ -343,6 +344,7 @@ class ManagedRunner {
       failFast: task.failFast,
       debug: task.debug,
       cacheEnabled: task.cacheEnabled,
+      envFingerprint: task.envFingerprint,
       version: task.version,
     });
   }
@@ -365,6 +367,7 @@ export interface CreatePoolOptions {
   readonly maxWorkers: number;
   readonly cwd: AbsolutePath;
   readonly version: PackageVersion;
+  readonly envFingerprint?: string;
   readonly store?: ChekrIndexStore;
   readonly memory?: RunMemoryCache;
   readonly timeoutMs?: number;
@@ -401,6 +404,7 @@ export function createExecutionPool(options: CreatePoolOptions): ExecutionPool {
     maxWorkers,
     cwd,
     version,
+    envFingerprint = "",
     store,
     memory,
     timeoutMs = DEFAULT_TASK_TIMEOUT_MS,
@@ -502,6 +506,7 @@ export function createExecutionPool(options: CreatePoolOptions): ExecutionPool {
         failFast,
         debug,
         cacheEnabled,
+        envFingerprint,
         ...(store !== undefined ? { store } : {}),
         ...(memory !== undefined ? { memory } : {}),
         version,
@@ -543,6 +548,7 @@ export function createExecutionPool(options: CreatePoolOptions): ExecutionPool {
         failFast,
         debug,
         cacheEnabled,
+        envFingerprint,
         version,
         timeoutMs,
         ...(onProgress !== undefined ? { onProgress } : {}),

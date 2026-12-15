@@ -10,11 +10,12 @@ import {
   toAbsolutePath,
   toFiniteNumber,
 } from "../../types/index.ts";
-import type { ChekrIndexStore } from "../cache/sqlite-store.ts";
+import type { ChekrIndexStore, FileIndexRecord } from "../cache/sqlite-store.ts";
 import { mapConcurrent } from "../concurrency/limit.ts";
 import { filterTargetPaths, selectFullPaths, walkRootFiles } from "./filesystem.ts";
 import { selectGitPaths } from "./git.ts";
 import {
+  createHydrateCaches,
   createIndexedSnapshotReader,
   hydrateIndexedEntries,
   type IndexedFileEntry,
@@ -39,13 +40,6 @@ export interface ResolvedIndexedTargets {
   readonly hydratePaths: (relPaths: ReadonlySet<string>) => Promise<Readonly<Record<string, string>>>;
 }
 
-/**
- * Resolve all selected targets using:
- * 1. ONE shared filesystem walk per unique root (even if 5 targets share `root: "."`).
- * 2. ZERO `git` subprocesses in `mode: "full"` (change detection uses content-addressed xxHash!).
- * 3. Stat-first SQLite index lookup (zero file reads for unchanged files!).
- * 4. Lazy hydration (reads file contents ONLY for cache-miss files or terminal excerpts).
- */
 export async function resolveIndexedTargets(
   targetDefinitions: Readonly<Record<string, TargetDefinition>>,
   selections: Readonly<Record<string, TargetMode>>,
@@ -55,7 +49,6 @@ export async function resolveIndexedTargets(
   const signal = options.signal ?? new AbortController().signal;
   const selectedTargets = Object.entries(selections);
 
-  // Detect roots shared by multiple full-mode targets so we walk each root ONCE
   const fullTargetCountByRoot = new Map<string, number>();
   const includeNodeModulesByRoot = new Map<string, boolean>();
   for (const [targetName, selectedMode] of selectedTargets) {
@@ -91,7 +84,6 @@ export async function resolveIndexedTargets(
 
   const gitSelections = new Map<string, Promise<readonly RelativePosixPath[]>>();
 
-  // Step 1: Collect paths for all targets concurrently
   const pathsByTarget = await Promise.all(
     selectedTargets.map(async ([targetName, selectedMode]) => {
       signal.throwIfAborted();
@@ -101,7 +93,6 @@ export async function resolveIndexedTargets(
 
       let paths: readonly RelativePosixPath[];
       if (mode === "full") {
-        // ZERO git subprocesses in full mode! Branch switches are detected by xxHash!
         paths = await selectFullPaths(root, definition, signal, sharedWalksByRoot.get(root));
       } else {
         const key = `${root}\0${mode}`;
@@ -116,7 +107,6 @@ export async function resolveIndexedTargets(
     }),
   );
 
-  // Step 2: Single batch SQLite lookup for all unique candidate files across all targets
   const allAbsPaths = new Set<string>();
   for (const { root, paths } of pathsByTarget) {
     for (const rel of paths) allAbsPaths.add(path.resolve(root, rel));
@@ -125,15 +115,14 @@ export async function resolveIndexedTargets(
   const existingIndex =
     options.store !== undefined
       ? options.store.getFileIndexBatch([...allAbsPaths])
-      : new Map();
-  const updatedRecords: Array<import("../cache/sqlite-store.ts").FileIndexRecord> = [];
+      : new Map<string, FileIndexRecord>();
+  const updatedRecords: FileIndexRecord[] = [];
   const readIndexed = createIndexedSnapshotReader({
     ...(options.store !== undefined ? { store: options.store } : {}),
     existingIndex,
     updatedRecords,
   });
 
-  // Step 3: Stat-first indexing of all target files in parallel
   const entriesList: Array<readonly [string, readonly IndexedFileEntry[]]> = [];
   for (const [index, { targetName, mode, root, paths }] of pathsByTarget.entries()) {
     signal.throwIfAborted();
@@ -153,7 +142,6 @@ export async function resolveIndexedTargets(
     });
   }
 
-  // Persist newly hashed files in ONE SQLite transaction
   if (options.store !== undefined && updatedRecords.length > 0) {
     options.store.upsertFileIndexBatch(updatedRecords);
   }
@@ -161,6 +149,8 @@ export async function resolveIndexedTargets(
   const entriesByTarget: Readonly<Record<string, readonly IndexedFileEntry[]>> = Object.freeze(
     Object.fromEntries(entriesList),
   );
+  // Shared hydration caches guarantee identical FileSnapshot references across overlapping targets!
+  const sharedHydrateCaches = createHydrateCaches();
   const hydratedTargetsCache = new Map<string, Promise<readonly FileSnapshot[]>>();
 
   return {
@@ -170,7 +160,7 @@ export async function resolveIndexedTargets(
       const existing = hydratedTargetsCache.get(targetName);
       if (existing !== undefined) return existing;
       const entries = entriesByTarget[targetName] ?? [];
-      const pending = hydrateIndexedEntries(entries, signal);
+      const pending = hydrateIndexedEntries(entries, signal, FILE_STAT_CONCURRENCY, sharedHydrateCaches);
       hydratedTargetsCache.set(targetName, pending);
       return pending;
     },
@@ -179,7 +169,7 @@ export async function resolveIndexedTargets(
       _targetName: string,
       subset: readonly IndexedFileEntry[],
     ): Promise<readonly FileSnapshot[]> {
-      return hydrateIndexedEntries(subset, signal);
+      return hydrateIndexedEntries(subset, signal, FILE_STAT_CONCURRENCY, sharedHydrateCaches);
     },
 
     async hydratePaths(relPaths: ReadonlySet<string>): Promise<Readonly<Record<string, string>>> {
@@ -188,13 +178,22 @@ export async function resolveIndexedTargets(
       const seen = new Set<string>();
       for (const entries of Object.values(entriesByTarget)) {
         for (const entry of entries) {
-          if (entry.status === "present" && relPaths.has(entry.relativePath) && !seen.has(entry.relativePath)) {
+          if (
+            entry.status === "present" &&
+            relPaths.has(entry.relativePath) &&
+            !seen.has(entry.relativePath)
+          ) {
             seen.add(entry.relativePath);
             needed.push(entry);
           }
         }
       }
-      const hydrated = await hydrateIndexedEntries(needed, signal);
+      const hydrated = await hydrateIndexedEntries(
+        needed,
+        signal,
+        FILE_STAT_CONCURRENCY,
+        sharedHydrateCaches,
+      );
       const out: Record<string, string> = {};
       for (const snap of hydrated) {
         if (snap.status === "present") out[snap.path] = snap.text;
@@ -204,9 +203,6 @@ export async function resolveIndexedTargets(
   };
 }
 
-/**
- * Backward-compatible `resolveTargets` returning hydrated `FileSnapshot[]` for all targets.
- */
 export async function resolveTargets(
   targetDefinitions: Readonly<Record<string, TargetDefinition>>,
   selections: Readonly<Record<string, TargetMode>>,
@@ -214,10 +210,9 @@ export async function resolveTargets(
 ): Promise<Readonly<Record<string, readonly FileSnapshot[]>>> {
   const indexed = await resolveIndexedTargets(targetDefinitions, selections, options);
   const pairs = await Promise.all(
-    Object.keys(indexed.entriesByTarget).map(async (name) => [
-      name,
-      Object.freeze(await indexed.hydrateTarget(name)),
-    ] as const),
+    Object.keys(indexed.entriesByTarget).map(
+      async (name) => [name, Object.freeze(await indexed.hydrateTarget(name))] as const,
+    ),
   );
   return Object.freeze(Object.fromEntries(pairs));
 }

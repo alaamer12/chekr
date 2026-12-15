@@ -29,6 +29,7 @@ export interface CreateCheckerCacheOptions {
    */
   readonly targetFingerprint?: TargetFingerprint;
   readonly version: PackageVersion;
+  readonly envFingerprint?: string;
   readonly store?: ChekrIndexStore;
   readonly enabled?: boolean;
   readonly onWarning?: (warning: ChekrWarning) => void;
@@ -47,6 +48,7 @@ export function createCheckerCache(options: CreateCheckerCacheOptions): CheckerC
     checkerSourceHash,
     params,
     version,
+    envFingerprint = "",
     store,
     enabled = true,
     onWarning,
@@ -68,6 +70,7 @@ export function createCheckerCache(options: CreateCheckerCacheOptions): CheckerC
   const scopeKey = hashString(
     stableStringify({
       version,
+      envFingerprint,
       checkerName,
       checkerSourceHash,
       params,
