@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../../src/core/config/load-config.ts";
+import { loadConfig } from "../../../src/core/config/load-config.ts";
 
 const temporaryDirectories: string[] = [];
 

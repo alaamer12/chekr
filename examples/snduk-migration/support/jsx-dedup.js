@@ -167,7 +167,7 @@ export function parseAttrs(attrStr) {
 }
 
 // §3.4  Routing
-export function routeAttr(key, value, styleAs) {
+export function routeAttr(key, _value, styleAs) {
   if (key === "style" && styleAs.includes("S")) return "style";
   if (key === "className" && styleAs.includes("CS")) return "style";
   if (key === "class" && styleAs.includes("C")) return "style";

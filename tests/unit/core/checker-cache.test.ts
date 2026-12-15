@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   type CreateCheckerCacheOptions,
   createCheckerCache,
-} from "../../src/core/cache/checker-cache.ts";
+} from "../../../src/core/cache/checker-cache.ts";
 import {
   toAbsolutePath,
   toCheckerName,
@@ -13,7 +13,7 @@ import {
   toSourceHash,
   toTargetFingerprint,
   toTargetName,
-} from "../../src/types/index.ts";
+} from "../../../src/types/index.ts";
 
 const temporaryDirectories: string[] = [];
 

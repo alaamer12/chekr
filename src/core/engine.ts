@@ -7,7 +7,6 @@ import {
   type CheckerSummary,
   type ExecutionTreeNode,
   type FamilyTreeMeta,
-  type FileSnapshot,
   type RunOptionsPatch,
   type RunResult,
   type RunStatus,
@@ -17,10 +16,14 @@ import {
   toNonNegativeCount,
   toWorkerCount,
 } from "../types/index.ts";
+import { RunMemoryCache } from "./cache/run-memory.ts";
+import { ChekrIndexStore } from "./cache/sqlite-store.ts";
 import { loadConfig, resolveRunConfig } from "./config/index.ts";
 import { executeCheckers } from "./execute.ts";
+import { initFastHash } from "./hash/fast-hash.ts";
 import { packageVersion } from "./package-version.ts";
-import { resolveTargets } from "./targets/resolve-targets.ts";
+import { resolveIndexedTargets } from "./targets/resolve-targets.ts";
+import type { IndexedFileEntry } from "./targets/snapshots.ts";
 
 function buildExecutionTree(
   familyTrees: readonly FamilyTreeMeta[],
@@ -92,32 +95,20 @@ function buildExecutionTree(
   });
 }
 
-function countUniqueTargetFiles(
-  targets: Readonly<Record<string, readonly FileSnapshot[]>>,
+function countUniqueIndexedFiles(
+  entriesByTarget: Readonly<Record<string, readonly IndexedFileEntry[]>>,
 ): number {
   const seen = new Set<string>();
-  for (const files of Object.values(targets)) {
-    for (const file of files) seen.add(file.path);
+  for (const files of Object.values(entriesByTarget)) {
+    for (const file of files) seen.add(file.relativePath);
   }
   return seen.size;
 }
 
-function buildSourceIndex(
-  targets: Readonly<Record<string, readonly FileSnapshot[]>>,
-): Readonly<Record<string, string>> {
-  const index = new Map<string, string>();
-  for (const files of Object.values(targets)) {
-    for (const file of files) {
-      if (file.status === "present" && !index.has(file.path)) {
-        index.set(file.path, file.text);
-      }
-    }
-  }
-  return Object.fromEntries(index);
-}
-
 export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
   const startTime = performance.now();
+  await initFastHash();
+
   const debug = options.debug === true || process.env["CHEKR_DEBUG"] === "1";
   const cwd = toAbsolutePath(resolve(options.cwd ?? process.cwd()));
   const config = await loadConfig(cwd, options.configPath);
@@ -131,14 +122,19 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
     options.signal?.addEventListener("abort", abortFromExternal, { once: true });
   }
 
+  const cacheEnabled = resolved.cache !== false;
+  const store = cacheEnabled ? await ChekrIndexStore.open(cwd) : undefined;
+  const runMemory = new RunMemoryCache();
+
   try {
-    const targets = await resolveTargets(config.targets, resolved.targets, {
+    const indexedTargets = await resolveIndexedTargets(config.targets, resolved.targets, {
       cwd,
       signal: controller.signal,
+      ...(store !== undefined ? { store } : {}),
       onProgress: (update) => options.onProgress?.("targets", update),
     });
 
-    const totalFiles = toFileCount(countUniqueTargetFiles(targets));
+    const totalFiles = toFileCount(countUniqueIndexedFiles(indexedTargets.entriesByTarget));
     const workers = toWorkerCount(
       Math.min(resolved.concurrency, Math.max(1, resolved.executionUnits.length)),
     );
@@ -154,10 +150,14 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
 
     const executed = await executeCheckers({
       executionUnits: resolved.executionUnits,
-      targets,
+      indexedTargets,
       cwd,
       failFast: resolved.failFast,
       debug,
+      cacheEnabled,
+      ...(resolved.timeoutMs !== undefined ? { timeoutMs: resolved.timeoutMs } : {}),
+      ...(store !== undefined ? { store } : {}),
+      memory: runMemory,
       concurrency: resolved.concurrency,
       signal: controller.signal,
       ...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {}),
@@ -211,15 +211,30 @@ export async function run(options: RunOptionsPatch = {}): Promise<RunResult> {
       diagnostics: executed.diagnostics,
     };
 
-    if (options.includeSources === true) {
+    if (options.includeSources === true && issues.length > 0) {
+      // Lazy source hydration: ONLY read files that actually have issues for terminal excerpts!
+      const affectedPaths = new Set<string>();
+      for (const issue of issues) {
+        for (const occ of issue.occurrences) affectedPaths.add(occ.file);
+      }
+      const sourceIndex = await indexedTargets.hydratePaths(affectedPaths);
       Object.defineProperty(result, "_sources", {
-        value: buildSourceIndex(targets),
+        value: sourceIndex,
+        enumerable: false,
+      });
+    } else if (options.includeSources === true) {
+      Object.defineProperty(result, "_sources", {
+        value: {},
         enumerable: false,
       });
     }
 
     return result;
   } finally {
+    runMemory.clear();
+    if (store !== undefined) {
+      await store.close();
+    }
     options.signal?.removeEventListener("abort", abortFromExternal);
   }
 }

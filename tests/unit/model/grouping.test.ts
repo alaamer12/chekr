@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { groupIssues } from "../../src/model/index.ts";
-import type { GroupingConfig } from "../../src/types/index.ts";
-import { canonicalIssue } from "./helpers.ts";
+import { groupIssues } from "../../../src/model/index.ts";
+import type { GroupingConfig } from "../../../src/types/index.ts";
+import { canonicalIssue } from "../../support/model.ts";
 
 function occurrences(file: string, count: number) {
   return Array.from({ length: count }, (_, index) => ({ file, line: index + 1 }));

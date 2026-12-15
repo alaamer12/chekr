@@ -97,3 +97,10 @@ export const OVERRIDE_SPECIFICITY = {
   TIE_BREAKER: 6,
 } as const;
 export type OverrideSpecificity = (typeof OVERRIDE_SPECIFICITY)[keyof typeof OVERRIDE_SPECIFICITY];
+
+export const CHECKER_SCOPES = ["file", "project"] as const;
+export type CheckerScope = (typeof CHECKER_SCOPES)[number];
+const CHECKER_SCOPE_SET: ReadonlySet<UnknownInput> = new Set(CHECKER_SCOPES);
+export function isCheckerScope(value: UnknownInput): value is CheckerScope {
+  return CHECKER_SCOPE_SET.has(value);
+}

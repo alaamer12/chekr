@@ -5,15 +5,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import checker from "../../__fixtures__/duplication/index.ts";
 import { loadConfig, resolveRunConfig } from "../../src/core/config/index.ts";
 import { run } from "../../src/core/engine.ts";
 import { executeCheckers } from "../../src/core/execute.ts";
 import { resolveTargets } from "../../src/core/targets/resolve-targets.ts";
 import { aggregateIssues } from "../../src/model/index.ts";
+import checker from "../fixtures/duplication/index.ts";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
-const fixtureDirectory = resolve(testDirectory, "../../__fixtures__/duplication");
+const fixtureDirectory = resolve(testDirectory, "../fixtures/duplication");
 const exampleDirectory = resolve(testDirectory, "../../examples/duplication");
 const temporaryDirectories = [];
 
@@ -541,7 +541,7 @@ export function fallback(items) {
     expect(resolved.checkers).toHaveLength(1);
     expect(resolved.checkers[0]).toMatchObject({
       name: "function-duplication",
-      module: "../../__fixtures__/duplication",
+      module: "../../tests/fixtures/duplication",
       target: "source",
       definition: { name: "function-duplication" },
       params: {

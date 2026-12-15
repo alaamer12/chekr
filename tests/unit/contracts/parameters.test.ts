@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { coerceParameterValue, resolveCheckerParams } from "../../src/contracts/parameters.ts";
-import type { ParameterDefinitionMap } from "../../src/types/index.ts";
+import { coerceParameterValue, resolveCheckerParams } from "../../../src/contracts/parameters.ts";
+import type { ParameterDefinitionMap } from "../../../src/types/index.ts";
 
 const RAW_DEFINITIONS = {
   message: { type: "string", default: "default" },

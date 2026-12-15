@@ -39,7 +39,7 @@ export default defineConfig({
     check_literal_unions: migrated("check_literal_unions"),
     check_mixed_concerns: migrated("check_mixed_concerns"),
     "function-duplication": {
-      module: "../../packages/cli/__fixtures__/duplication",
+      module: "../../tests/fixtures/duplication",
       target: "sourceCode",
     },
     check_code_duplication: migrated("check_code_duplication"),

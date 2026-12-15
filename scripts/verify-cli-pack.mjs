@@ -30,7 +30,7 @@ for (const file of required) {
 }
 
 for (const file of files) {
-  if (file.startsWith("src/") || file.startsWith("__tests__/") || file.startsWith("__fixtures__/")) {
+  if (file.startsWith("src/") || file.startsWith("tests/")) {
     throw new Error(`Package still contains source path ${file}\n${output}`);
   }
 }

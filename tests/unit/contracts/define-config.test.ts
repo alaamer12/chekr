@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineConfig } from "../../src/contracts/define-config.ts";
+import { defineConfig } from "../../../src/contracts/define-config.ts";
 
 interface ConfigFixture {
   targets?: unknown;

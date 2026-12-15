@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aggregateIssues } from "../../src/model/index.ts";
-import { canonicalIssue, normalizeIssues } from "./helpers.ts";
+import { aggregateIssues } from "../../../src/model/index.ts";
+import { canonicalIssue, normalizeIssues } from "../../support/model.ts";
 
 const explicitIssue = {
   issueId: "pair:ab",
@@ -43,9 +43,9 @@ describe("aggregateIssues", () => {
     const result = aggregateIssues(issues);
 
     expect(result).toHaveLength(1);
-    expect(result[0]!.occurrences).toHaveLength(4);
-    expect(result[0]!.occurrences.filter((occurrence) => occurrence.column === 2)).toHaveLength(3);
-    expect(result[0]!.occurrences.map((occurrence) => occurrence.metadata?.["z"]).sort()).toEqual([
+    expect(result[0]?.occurrences).toHaveLength(4);
+    expect(result[0]?.occurrences.filter((occurrence) => occurrence.column === 2)).toHaveLength(3);
+    expect(result[0]?.occurrences.map((occurrence) => occurrence.metadata?.["z"]).sort()).toEqual([
       1, 1, 1, 2,
     ]);
   });
@@ -74,7 +74,7 @@ describe("aggregateIssues", () => {
     const result = aggregateIssues(issues);
 
     expect(result).toHaveLength(1);
-    expect(result[0]!.occurrences).toEqual([
+    expect(result[0]?.occurrences).toEqual([
       { file: "src/a.js", line: 1 },
       { file: "src/b.js", line: 20 },
     ]);

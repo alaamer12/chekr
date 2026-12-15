@@ -109,3 +109,9 @@ When spawning a subagent (Task tool or any delegated work), **paste the block be
 
 === END PREFERENCES — task follows below ===
 ```
+
+---
+
+## Gates (enforcement)
+
+Before declaring work done, run `bun run verify` (lint → typecheck → build → test:all) and paste the exit code as evidence. Warnings are failures: `bun run lint` uses `--error-on-warnings`. Full contract: `docs/architecture/gates-architecture.md`. Tests live in `tests/{unit,integration,support,fixtures}/` — see `docs/architecture/testing-architecture.md`.

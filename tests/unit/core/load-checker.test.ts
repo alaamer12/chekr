@@ -2,11 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadChecker } from "../../src/core/checkers/load-checker.ts";
-import { toAbsolutePath } from "../../src/types/index.ts";
+import { loadChecker } from "../../../src/core/checkers/load-checker.ts";
+import { toAbsolutePath } from "../../../src/types/index.ts";
 
 const temporaryDirectories: string[] = [];
-const contractsUrl = new URL("../../src/contracts/index.ts", import.meta.url).href;
+const contractsUrl = new URL("../../../src/contracts/index.ts", import.meta.url).href;
 
 afterEach(async () => {
   await Promise.all(

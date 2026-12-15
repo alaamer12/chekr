@@ -38,8 +38,8 @@
     "README.md"
   ],
   "scripts": {
-    "lint": "biome check src __tests__ __fixtures__ examples",
-    "lint:fix": "biome check --write src __tests__ __fixtures__ examples",
+    "lint": "biome check --error-on-warnings src tests examples",
+    "lint:fix": "biome check --write --error-on-warnings src tests examples",
     "test": "bun run test:all",
     "test:all": "vitest run",
     "typecheck": "tsgo -p tsconfig.typecheck.json --noEmit",

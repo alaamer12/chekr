@@ -22,10 +22,6 @@ import {
   toAbsolutePath,
 } from "../types/index.ts";
 
-function hasOwn(value: object, key: string): boolean {
-  return Object.hasOwn(value, key);
-}
-
 export interface LoadedCheckerEntry extends LoadedChecker {
   readonly name: string;
   readonly registration: CheckerRegistration;
@@ -40,11 +36,10 @@ export async function loadCheckerEntry(
   name: string,
   cwd: string,
 ): Promise<LoadedCheckerEntry> {
-  if (!hasOwn(config.checkers, name)) {
+  const registration = config.checkers[name];
+  if (registration === undefined) {
     throw unknownReferenceError("checker", name, "config.checkers");
   }
-
-  const registration = config.checkers[name]!;
   try {
     const loaded = await loadChecker(registration.module, toAbsolutePath(cwd));
     if (loaded.definition.name !== name) {
@@ -125,8 +120,7 @@ export async function parseParamOverrides(
   >();
   const loadedByRoot = new Map<string, LoadedCheckerEntry>();
 
-  for (let idx = 0; idx < assignments.length; idx += 1) {
-    const assignment = assignments[idx]!;
+  for (const [idx, assignment] of assignments.entries()) {
     const equalsIndex = assignment.indexOf("=");
     const dotIndex = assignment.indexOf(".");
     if (equalsIndex <= 0 || dotIndex <= 0 || dotIndex > equalsIndex - 1) {

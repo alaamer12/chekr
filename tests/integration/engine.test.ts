@@ -73,7 +73,7 @@ export default defineChecker({
 
     expect(result.status).toBe("failed");
     expect(result.issues).toHaveLength(1);
-    expect(result.issues[0]!.occurrences).toHaveLength(2);
+    expect(result.issues[0]?.occurrences).toHaveLength(2);
     expect(result.summary.occurrences).toBe(2);
     expect(result.summary.affectedFiles).toBe(2);
   });
@@ -138,7 +138,7 @@ export default defineChecker({ name: "later", description: "Later", run() { thro
 
     const result = await run({ cwd, failFast: true });
 
-    expect(result.checkers[0]!.status).toBe("failed");
+    expect(result.checkers[0]?.status).toBe("failed");
     expect(result.checkers[1]).toMatchObject({ status: "skipped", reason: "fail-fast" });
     expect(result.errors).toHaveLength(0);
   });

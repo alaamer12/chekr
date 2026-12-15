@@ -201,13 +201,21 @@ function compareCandidates(left: MergeCandidate, right: MergeCandidate): number 
   return compareStrings(left.key, right.key);
 }
 
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) {
+    throw new RangeError(`Index ${index} is out of bounds for ${items.length} items.`);
+  }
+  return item;
+}
+
 function pushCandidate(heap: MergeCandidate[], candidate: MergeCandidate): void {
   heap.push(candidate);
   let index = heap.length - 1;
   while (index > 0) {
     const parent = Math.floor((index - 1) / 2);
-    const parentItem = heap[parent]!;
-    const currentItem = heap[index]!;
+    const parentItem = at(heap, parent);
+    const currentItem = at(heap, index);
     if (compareCandidates(parentItem, currentItem) <= 0) break;
     heap[parent] = currentItem;
     heap[index] = parentItem;
@@ -216,8 +224,9 @@ function pushCandidate(heap: MergeCandidate[], candidate: MergeCandidate): void 
 }
 
 function popCandidate(heap: MergeCandidate[]): MergeCandidate {
-  const first = heap[0]!;
-  const last = heap.pop()!;
+  const first = at(heap, 0);
+  const last = heap.pop();
+  if (last === undefined) throw new RangeError("Cannot pop from an empty merge heap.");
   if (heap.length === 0) return first;
   let index = 0;
   while (true) {
@@ -225,9 +234,9 @@ function popCandidate(heap: MergeCandidate[]): MergeCandidate {
     const right = left + 1;
     if (left >= heap.length) break;
     const next =
-      right < heap.length && compareCandidates(heap[right]!, heap[left]!) < 0 ? right : left;
-    if (compareCandidates(last, heap[next]!) <= 0) break;
-    heap[index] = heap[next]!;
+      right < heap.length && compareCandidates(at(heap, right), at(heap, left)) < 0 ? right : left;
+    if (compareCandidates(last, at(heap, next)) <= 0) break;
+    heap[index] = at(heap, next);
     index = next;
   }
   heap[index] = last;
@@ -240,8 +249,8 @@ function addCandidate(
   leftIndex: number,
   rightIndex: number,
 ): void {
-  const left = clusters[leftIndex]!;
-  const right = clusters[rightIndex]!;
+  const left = at(clusters, leftIndex);
+  const right = at(clusters, rightIndex);
   const score = scoreClusters(left, right);
   if (score === null) return;
   const signatures = [left.signature, right.signature].sort(compareStrings);
@@ -266,8 +275,8 @@ function autoGroups(issues: readonly CanonicalIssue[]): readonly IssueGroup[] {
 
   while (candidates.length > 0) {
     const candidate = popCandidate(candidates);
-    const left = clusters[candidate.leftIndex]!;
-    const right = clusters[candidate.rightIndex]!;
+    const left = at(clusters, candidate.leftIndex);
+    const right = at(clusters, candidate.rightIndex);
     if (
       !left.active ||
       !right.active ||
@@ -283,7 +292,7 @@ function autoGroups(issues: readonly CanonicalIssue[]): readonly IssueGroup[] {
     const mergedIndex = clusters.length;
     clusters.push(merged);
     for (let index = 0; index < clusters.length - 1; index += 1) {
-      if (clusters[index]!.active) addCandidate(candidates, clusters, mergedIndex, index);
+      if (at(clusters, index).active) addCandidate(candidates, clusters, mergedIndex, index);
     }
   }
 

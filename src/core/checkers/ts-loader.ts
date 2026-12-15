@@ -1,12 +1,14 @@
-import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import * as nodeModule from "node:module";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isChekrError, tsTranspileError, tsUnsupportedSyntaxError } from "../../errors/index.ts";
 import type { AbsolutePath, SourceHash } from "../../types/index.ts";
+import { hashString } from "../hash/fast-hash.ts";
 
 const TS_EXTENSIONS: ReadonlySet<string> = new Set([".ts", ".mts", ".cts"]);
+const COMPILE_MANIFEST_VERSION = 2;
 
 export interface ModuleGraphFile {
   readonly file: AbsolutePath;
@@ -17,6 +19,8 @@ export interface PreparedModuleUrl {
   readonly href: string;
   readonly transpiled: boolean;
 }
+
+const inFlightPrepares = new Map<string, Promise<PreparedModuleUrl>>();
 
 export function isTypeScriptFile(filePath: string): boolean {
   return TS_EXTENSIONS.has(extname(filePath).toLowerCase());
@@ -304,6 +308,55 @@ function rewriteRelativeSpecifiers(
   return out;
 }
 
+async function atomicWriteUtf8(targetPath: string, content: string): Promise<void> {
+  await mkdir(dirname(targetPath), { recursive: true });
+  const tmp = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, content, "utf8");
+    await rename(tmp, targetPath);
+  } catch (error) {
+    try {
+      await unlink(tmp);
+    } catch {
+      // Ignore cleanup errors.
+    }
+    // If another process won the race and the target now exists, treat as success
+    try {
+      const info = await stat(targetPath);
+      if (info.isFile() && info.size > 0) return;
+    } catch {
+      // Re-throw original write error below.
+    }
+    throw error;
+  }
+}
+
+async function checkCompiledCacheReady(
+  manifestPath: string,
+  expectedEntry: string,
+  expectedSourceHash: string,
+): Promise<boolean> {
+  try {
+    const raw = await readFile(manifestPath, "utf8");
+    const parsed = JSON.parse(raw) as {
+      readonly version?: number;
+      readonly sourceHash?: string;
+      readonly entry?: string;
+    };
+    if (
+      parsed.version !== COMPILE_MANIFEST_VERSION ||
+      parsed.sourceHash !== expectedSourceHash ||
+      parsed.entry !== expectedEntry
+    ) {
+      return false;
+    }
+    const info = await stat(expectedEntry);
+    return info.isFile();
+  } catch {
+    return false;
+  }
+}
+
 export interface PrepareImportableOptions {
   readonly entryFile: AbsolutePath;
   readonly graph: readonly ModuleGraphFile[];
@@ -311,6 +364,12 @@ export interface PrepareImportableOptions {
   readonly cwd: AbsolutePath;
 }
 
+/**
+ * Prepare an importable ESM URL for a JS/TS checker module graph.
+ * - Zero disk writes on cache hit (verified via atomic `_manifest.json`).
+ * - Single-flight deduplication within the same process (`inFlightPrepares`).
+ * - Atomic temp+rename writes eliminate concurrent worker SyntaxError races on Windows/NTFS.
+ */
 export async function prepareImportableModuleUrl(
   options: PrepareImportableOptions,
 ): Promise<PreparedModuleUrl> {
@@ -322,42 +381,75 @@ export async function prepareImportableModuleUrl(
     return { href: url.href, transpiled: false };
   }
 
-  const cacheId = createHash("sha256")
-    .update(`${entryFile}\0${sourceHash}`)
-    .digest("hex")
-    .slice(0, 24);
-  const mirrorRoot = join(resolve(cwd), ".chekr-cache", "ts", cacheId);
-  const graphRoot = dirname(entryFile);
+  const cacheKey = `${cwd}\0${entryFile}\0${sourceHash}`;
+  const inFlight = inFlightPrepares.get(cacheKey);
+  if (inFlight !== undefined) return inFlight;
 
-  const fileToCompiledMap = new Map<string, string>();
-  for (const entry of graph) {
-    let rel = relative(graphRoot, entry.file).replace(/\\/g, "/");
-    if (rel.startsWith("..")) {
-      const flatHash = createHash("sha256").update(entry.file).digest("hex").slice(0, 12);
-      const baseName = entry.file.split(/[\\/]/).at(-1) ?? "mod.ts";
-      rel = `_ext_${flatHash}_${baseName}`;
+  const task = (async (): Promise<PreparedModuleUrl> => {
+    const cacheId = hashString(`${entryFile}\0${sourceHash}`).slice(0, 24);
+    const mirrorRoot = join(resolve(cwd), ".chekr-cache", "ts", cacheId);
+    const manifestPath = join(mirrorRoot, "_manifest.json");
+    const graphRoot = dirname(entryFile);
+
+    const fileToCompiledMap = new Map<string, string>();
+    for (const entry of graph) {
+      let rel = relative(graphRoot, entry.file).replace(/\\/g, "/");
+      if (rel.startsWith("..")) {
+        const flatHash = hashString(entry.file).slice(0, 12);
+        const baseName = entry.file.split(/[\\/]/).at(-1) ?? "mod.ts";
+        rel = `_ext_${flatHash}_${baseName}`;
+      }
+      const targetRel = isTypeScriptFile(entry.file)
+        ? rel.replace(/\.(?:ts|mts|cts)$/i, ".mjs")
+        : rel;
+      fileToCompiledMap.set(entry.file, join(mirrorRoot, targetRel));
     }
-    const targetRel = isTypeScriptFile(entry.file)
-      ? rel.replace(/\.(?:ts|mts|cts)$/i, ".mjs")
-      : rel;
-    fileToCompiledMap.set(entry.file, join(mirrorRoot, targetRel));
+
+    const entryCompiled = fileToCompiledMap.get(entryFile);
+    if (entryCompiled === undefined) {
+      throw new Error(`Missing transpiled path for entry module ${entryFile}.`);
+    }
+
+    // Check-Before-Write: 0 transpiles and 0 disk writes if already compiled for this sourceHash!
+    if (await checkCompiledCacheReady(manifestPath, entryCompiled, sourceHash)) {
+      const url = pathToFileURL(entryCompiled);
+      url.searchParams.set("chekr", sourceHash);
+      return { href: url.href, transpiled: true };
+    }
+
+    await mkdir(mirrorRoot, { recursive: true });
+    await Promise.all(
+      graph.map(async (entry) => {
+        const compiledPath = fileToCompiledMap.get(entry.file);
+        if (compiledPath === undefined) {
+          throw new Error(`Missing transpiled path for ${entry.file}.`);
+        }
+        const jsSource = isTypeScriptFile(entry.file)
+          ? transpileTypeScriptSource(entry.source, entry.file)
+          : entry.source;
+        const rewritten = rewriteRelativeSpecifiers(jsSource, entry.file, fileToCompiledMap);
+        await atomicWriteUtf8(compiledPath, rewritten);
+      }),
+    );
+
+    await atomicWriteUtf8(
+      manifestPath,
+      JSON.stringify({
+        version: COMPILE_MANIFEST_VERSION,
+        sourceHash,
+        entry: entryCompiled,
+      }),
+    );
+
+    const url = pathToFileURL(entryCompiled);
+    url.searchParams.set("chekr", sourceHash);
+    return { href: url.href, transpiled: true };
+  })();
+
+  inFlightPrepares.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightPrepares.delete(cacheKey);
   }
-
-  await mkdir(mirrorRoot, { recursive: true });
-  await Promise.all(
-    graph.map(async (entry) => {
-      const compiledPath = fileToCompiledMap.get(entry.file)!;
-      await mkdir(dirname(compiledPath), { recursive: true });
-      const jsSource = isTypeScriptFile(entry.file)
-        ? transpileTypeScriptSource(entry.source, entry.file)
-        : entry.source;
-      const rewritten = rewriteRelativeSpecifiers(jsSource, entry.file, fileToCompiledMap);
-      await writeFile(compiledPath, rewritten, "utf8");
-    }),
-  );
-
-  const entryCompiled = fileToCompiledMap.get(entryFile)!;
-  const url = pathToFileURL(entryCompiled);
-  url.searchParams.set("chekr", sourceHash);
-  return { href: url.href, transpiled: true };
 }

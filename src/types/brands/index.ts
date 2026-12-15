@@ -102,6 +102,7 @@ export {
 } from "./metrics.ts";
 export type {
   CheckerLanguage,
+  CheckerScope,
   CheckerStatus,
   CliCommand,
   ExplicitGroupingMode,
@@ -120,11 +121,13 @@ export type {
 } from "./modes.ts";
 export {
   CHECKER_LANGUAGES,
+  CHECKER_SCOPES,
   CHECKER_STATUSES,
   CLI_COMMANDS,
   EXPLICIT_GROUPING_MODES,
   FAMILY_TYPES,
   ISOLATION_MODES,
+  isCheckerScope,
   isCliCommand,
   isExplicitGroupingMode,
   isFamilyType,

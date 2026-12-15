@@ -74,7 +74,7 @@ function toIssues(value, fallbackFile, checkerName) {
     });
 }
 
-function legacyContext({ name, cwd, files, params, report }) {
+function legacyContext({ name, cwd, files, params, report, memory }) {
   return {
     cwd,
     checkId: name,
@@ -86,6 +86,7 @@ function legacyContext({ name, cwd, files, params, report }) {
     unmodifiedFiles: new Set(files.filter((file) => !file.changed).map((file) => file.path)),
     cachedViolations: [],
     graph: null,
+    memory: memory ?? null,
   };
 }
 
@@ -100,8 +101,9 @@ export function defineFileChecker({ name, description, run }) {
   return defineChecker({
     name,
     description,
+    scope: "file",
     parameters: parameters(),
-    async run({ files, params, cwd, signal, progress }) {
+    async run({ files, params, cwd, signal, progress, memory }) {
       const issues = [];
       let checked = 0;
       for (const file of files) {
@@ -112,6 +114,7 @@ export function defineFileChecker({ name, description, run }) {
           cwd,
           files,
           params,
+          memory,
           report: (value) => issues.push(...toIssues(value, file.path, name)),
         });
         const result = await run(file.text, file.path, context);

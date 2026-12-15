@@ -136,6 +136,14 @@ export async function createRunOptions(
       : parseConcurrencyFlag(parsed.flags.concurrency);
   const isolation =
     parsed.flags.isolation === undefined ? undefined : parseIsolationFlag(parsed.flags.isolation);
+  let timeoutMs: number | undefined;
+  if (parsed.flags.timeout !== undefined) {
+    const parsedTimeout = Number(parsed.flags.timeout);
+    if (!Number.isFinite(parsedTimeout) || parsedTimeout <= 0) {
+      throw usageError(`Invalid value for --timeout: "${parsed.flags.timeout}"; expected positive milliseconds`);
+    }
+    timeoutMs = Math.round(parsedTimeout);
+  }
 
   const cwd = resolve(context.cwd, parsed.flags.path ?? ".");
   try {
@@ -203,6 +211,8 @@ export async function createRunOptions(
     ...(formatOverride !== undefined ? { format: formatOverride } : {}),
     ...(concurrency !== undefined ? { concurrency } : {}),
     ...(isolation !== undefined ? { isolation } : {}),
+    ...(parsed.flags["no-cache"] === true ? { cache: false } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(targetOverrides !== undefined ? { targets: targetOverrides } : {}),
     ...(progressEnabled
       ? {

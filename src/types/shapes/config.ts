@@ -75,6 +75,8 @@ export interface InvocationConfig {
 export interface ChekrConfig {
   readonly concurrency?: ConcurrencySetting;
   readonly isolation?: IsolationMode;
+  readonly cache?: FeatureFlag;
+  readonly timeoutMs?: number;
   readonly targets: Readonly<Record<CliText, TargetDefinition>>;
   readonly checkers: Readonly<Record<CliText, CheckerRegistration>>;
   readonly profiles?: Readonly<Record<CliText, ProfileConfig>>;
@@ -94,6 +96,8 @@ export interface RunOptionsPatch {
   readonly format?: OutputFormat;
   readonly concurrency?: ConcurrencySetting;
   readonly isolation?: IsolationMode;
+  readonly cache?: FeatureFlag;
+  readonly timeoutMs?: number;
   readonly debug?: FeatureFlag;
   readonly includeSources?: FeatureFlag;
   readonly signal?: AbortSignal;
@@ -151,6 +155,8 @@ export interface ResolvedRunConfig {
   readonly format: OutputFormat;
   readonly concurrency: WorkerCount;
   readonly isolation: IsolationMode;
+  readonly cache: FeatureFlag;
+  readonly timeoutMs?: number;
   readonly invocation?: InvocationName;
   readonly warnings: readonly ChekrWarning[];
   readonly provenance: Readonly<Record<CliText, OverrideProvenanceMap>>;

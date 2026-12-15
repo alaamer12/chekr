@@ -48,10 +48,24 @@ function selectorMatches(selectors: readonly string[], issue: CanonicalIssue): b
   );
 }
 
+export type SuppressionDirectiveLookup = (
+  file: FileSnapshot,
+  marker: string,
+) => import("./suppression-directives.ts").ParsedSuppressionResult | undefined;
+
+function getSnapshot(filesByPath: FileSnapshotLookup, path: string): FileSnapshot | undefined {
+  if (filesByPath instanceof Map) return filesByPath.get(path);
+  if (Object.hasOwn(filesByPath, path)) {
+    return (filesByPath as Readonly<Record<string, FileSnapshot>>)[path];
+  }
+  return undefined;
+}
+
 function buildDirectiveIndex(
   issues: readonly CanonicalIssue[],
   filesByPath: FileSnapshotLookup,
   marker: string,
+  cachedLookup?: SuppressionDirectiveLookup,
 ): {
   readonly directivesByFile: ReadonlyMap<string, ReadonlyMap<LineNumber, readonly string[]>>;
   readonly diagnostics: readonly Diagnostic[];
@@ -60,6 +74,15 @@ function buildDirectiveIndex(
   const directivesByFile = new Map<string, ReadonlyMap<LineNumber, readonly string[]>>();
   const diagnostics: Diagnostic[] = [];
   for (const path of [...paths].sort(compareStrings)) {
+    const snapshot = getSnapshot(filesByPath, path);
+    if (snapshot !== undefined && cachedLookup !== undefined) {
+      const cached = cachedLookup(snapshot, marker);
+      if (cached !== undefined) {
+        directivesByFile.set(path, cached.directivesByLine);
+        diagnostics.push(...cached.diagnostics);
+        continue;
+      }
+    }
     const text = fileText(filesByPath, path);
     if (text === null) continue;
     const parsed = parseSuppressionDirectives(text, path, marker);
@@ -80,6 +103,7 @@ export function applySuppression(
   issues: readonly CanonicalIssue[],
   filesByPath: FileSnapshotLookup,
   ignoreMarker = "@chekr-ignore",
+  cachedLookup?: SuppressionDirectiveLookup,
 ): SuppressionOutcome {
   assertArray(issues, "issues");
   assertNonEmptyString(ignoreMarker, "ignoreMarker");
@@ -98,6 +122,7 @@ export function applySuppression(
     normalized,
     filesByPath,
     ignoreMarker,
+    cachedLookup,
   );
   const byId = new Map<CanonicalIssueId, CanonicalIssue[]>();
   for (const issue of normalized) {
@@ -111,8 +136,14 @@ export function applySuppression(
   const suppressedOccurrences: Occurrence[] = [];
 
   for (const issueId of [...byId.keys()].sort(compareStrings)) {
-    const fragments = byId.get(issueId)!;
-    const merged = aggregateIssues(fragments)[0]!;
+    const fragments = byId.get(issueId);
+    if (fragments === undefined) {
+      throw new Error(`Missing suppression fragments for ${issueId}.`);
+    }
+    const merged = aggregateIssues(fragments)[0];
+    if (merged === undefined) {
+      throw new Error(`aggregateIssues produced no result for ${issueId}.`);
+    }
     const activeOccurrences: Occurrence[] = [];
     const matchingOccurrences: Occurrence[] = [];
 

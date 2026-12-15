@@ -351,10 +351,12 @@ function renderIssueGroup(
       continue;
     }
 
+    const firstOccurrence = occurrences[0];
+    if (firstOccurrence === undefined) continue;
     const hasMore = occurrences.length > 1;
     lines.push(
       ...renderOccurrence(
-        occurrences[0]!,
+        firstOccurrence,
         sources,
         color,
         true,

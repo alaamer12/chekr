@@ -38,6 +38,7 @@ export interface CheckerSummary {
   readonly durationMs: DurationMs;
   readonly filesScanned: FileCount;
   readonly reason?: SkipReason;
+  readonly cached?: FeatureFlag;
 }
 
 export interface ExecutionTreeChild {
@@ -168,6 +169,8 @@ export interface ParsedFlags {
   readonly "fail-fast"?: FeatureFlag;
   readonly progress?: FeatureFlag;
   readonly "no-progress"?: FeatureFlag;
+  readonly "no-cache"?: FeatureFlag;
+  readonly timeout?: CliText;
   readonly debug?: FeatureFlag;
   readonly force?: FeatureFlag;
   readonly ts?: FeatureFlag;

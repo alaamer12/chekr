@@ -1,6 +1,6 @@
 // @ts-nocheck - user-land checker fixture; intentionally untyped babel-AST code, exercised via runtime loading tests.
 import { createHash } from "node:crypto";
-import { defineChecker } from "../../src/contracts/index.ts";
+import { defineChecker } from "../../../src/contracts/index.ts";
 import { checkerConfig } from "./config.ts";
 import { parseFile } from "./extractor.ts";
 import { normalizeFn } from "./normalizer.ts";

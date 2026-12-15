@@ -4,8 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveTargets } from "../../src/core/targets/resolve-targets.ts";
-import { toAbsolutePath } from "../../src/types/index.ts";
+import { resolveTargets } from "../../../src/core/targets/resolve-targets.ts";
+import { toAbsolutePath } from "../../../src/types/index.ts";
+import { must } from "../../support/must.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -57,16 +58,16 @@ describe("resolveTargets full selection", () => {
       { cwd: toAbsolutePath(cwd) },
     );
 
-    expect(result["source"]!.map((file) => file.path)).toEqual(["keep.js", "nested/keep.ts"]);
-    expect(result["source"]!.map((file) => file.status)).toEqual(["present", "present"]);
-    expect(result["source"]!.map((file) => file.changed)).toEqual([false, false]);
-    expect(result["source"]![0]!.text).toBe("export const keep = true;\n");
-    expect(result["source"]![0]!.contentHash).toBe(
+    expect(result["source"]?.map((file) => file.path)).toEqual(["keep.js", "nested/keep.ts"]);
+    expect(result["source"]?.map((file) => file.status)).toEqual(["present", "present"]);
+    expect(result["source"]?.map((file) => file.changed)).toEqual([false, false]);
+    expect(result["source"]?.[0]?.text).toBe("export const keep = true;\n");
+    expect(result["source"]?.[0]?.contentHash).toBe(
       createHash("sha256").update("export const keep = true;\n").digest("hex"),
     );
     expect(Object.isFrozen(result)).toBe(true);
-    expect(Object.isFrozen(result["source"]!)).toBe(true);
-    expect(Object.isFrozen(result["source"]![0]!)).toBe(true);
+    expect(Object.isFrozen(must(result["source"], "resolved source"))).toBe(true);
+    expect(Object.isFrozen(must(result["source"]?.[0], "first source file"))).toBe(true);
   });
 
   it("defaults to all files under the target root and skips Git internals", async () => {
@@ -83,7 +84,7 @@ describe("resolveTargets full selection", () => {
       },
     );
 
-    expect(result["source"]!.map((file) => file.path)).toEqual(["visible.txt"]);
+    expect(result["source"]?.map((file) => file.path)).toEqual(["visible.txt"]);
   });
 
   it("supports a custom root-relative gitignore file", async () => {
@@ -99,7 +100,7 @@ describe("resolveTargets full selection", () => {
       { cwd: toAbsolutePath(cwd) },
     );
 
-    expect(result["source"]!.map((file) => file.path)).toEqual(["code.js", "custom.ignore"]);
+    expect(result["source"]?.map((file) => file.path)).toEqual(["code.js", "custom.ignore"]);
   });
 
   it("shares immutable snapshots and reads overlapping targets only once", async () => {
@@ -117,8 +118,8 @@ describe("resolveTargets full selection", () => {
       { cwd: toAbsolutePath(cwd), onProgress },
     );
 
-    expect(result["first"]![0]).toBe(result["second"]![0]);
-    expect(result["first"]![0]!.text).toBe("original\n");
+    expect(result["first"]?.[0]).toBe(result["second"]?.[0]);
+    expect(result["first"]?.[0]?.text).toBe("original\n");
     expect(onProgress.mock.calls.map(([update]) => update)).toEqual([
       { phase: "resolve", completed: 1, total: 2 },
       { phase: "resolve", completed: 2, total: 2 },

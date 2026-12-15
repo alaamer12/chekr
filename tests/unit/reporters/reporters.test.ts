@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { formatAgentJson, renderTerminal } from "../../src/reporters/index.ts";
-import type { RunResult } from "../../src/types/index.ts";
+import { formatAgentJson, renderTerminal } from "../../../src/reporters/index.ts";
+import type { RunResult } from "../../../src/types/index.ts";
+import { must } from "../../support/must.ts";
 
 function goldenPath(name: string) {
   return fileURLToPath(new URL(`./goldens/${name}`, import.meta.url));
@@ -257,7 +258,8 @@ describe("terminal reporter", () => {
       occurrences: { snippet: string }[];
     };
     issue.message = "Bad \u001B[31mred\u001B[0m\nmessage.";
-    issue.occurrences[1]!.snippet = "\u001B[32mconst color = red;\u001B[0m";
+    must(issue.occurrences[1], "second occurrence").snippet =
+      "\u001B[32mconst color = red;\u001B[0m";
     const output = renderTerminal(result, { color: true });
 
     expect(output).not.toContain("\u001B[31m");
@@ -273,7 +275,7 @@ describe("terminal reporter", () => {
       issues: { occurrences: unknown[] }[];
     };
     mutable.groups = [];
-    mutable.issues[0]!.occurrences = [];
+    must(mutable.issues[0], "first issue").occurrences = [];
 
     const output = renderTerminal(result);
     expect(output).toContain("ISSUES");

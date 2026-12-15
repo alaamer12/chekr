@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveTargets } from "../../src/core/targets/resolve-targets.ts";
-import { toAbsolutePath } from "../../src/types/index.ts";
+import { resolveTargets } from "../../../src/core/targets/resolve-targets.ts";
+import { toAbsolutePath } from "../../../src/types/index.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -85,7 +85,7 @@ describe("resolveTargets Git selection", () => {
       { cwd: toAbsolutePath(cwd) },
     );
 
-    expect(result["allChanges"]!.map((file) => file.path)).toEqual([
+    expect(result["allChanges"]?.map((file) => file.path)).toEqual([
       "both.js",
       "deleted.js",
       "ignored.js",
@@ -96,30 +96,30 @@ describe("resolveTargets Git selection", () => {
       "staged.js",
       "untracked file.js",
     ]);
-    expect(result["indexOnly"]!.map((file) => file.path)).toEqual([
+    expect(result["indexOnly"]?.map((file) => file.path)).toEqual([
       "both.js",
       "moved.js",
       "renamed.js",
       "staged-deleted.js",
       "staged.js",
     ]);
-    expect(result["allChanges"]!.every((file) => file.changed)).toBe(true);
-    expect(result["indexOnly"]!.every((file) => file.changed)).toBe(true);
-    expect(result["allChanges"]!.find((file) => file.path === "deleted.js")).toMatchObject({
+    expect(result["allChanges"]?.every((file) => file.changed)).toBe(true);
+    expect(result["indexOnly"]?.every((file) => file.changed)).toBe(true);
+    expect(result["allChanges"]?.find((file) => file.path === "deleted.js")).toMatchObject({
       status: "deleted",
       text: null,
       contentHash: null,
     });
-    expect(result["allChanges"]!.find((file) => file.path === "staged-deleted.js")).toMatchObject({
+    expect(result["allChanges"]?.find((file) => file.path === "staged-deleted.js")).toMatchObject({
       status: "deleted",
       text: null,
       contentHash: null,
     });
-    expect(result["allChanges"]!.find((file) => file.path === "both.js")!.text).toBe(
+    expect(result["allChanges"]?.find((file) => file.path === "both.js")?.text).toBe(
       "unstaged after staging\n",
     );
-    expect(result["allChanges"]!.find((file) => file.path === "both.js")).toBe(
-      result["indexOnly"]!.find((file) => file.path === "both.js"),
+    expect(result["allChanges"]?.find((file) => file.path === "both.js")).toBe(
+      result["indexOnly"]?.find((file) => file.path === "both.js"),
     );
   }, 15_000);
 
@@ -148,7 +148,7 @@ describe("resolveTargets Git selection", () => {
       { cwd: toAbsolutePath(cwd) },
     );
 
-    expect(result["package"]!.map((file) => file.path)).toEqual(["deleted.js", "new.js"]);
+    expect(result["package"]?.map((file) => file.path)).toEqual(["deleted.js", "new.js"]);
   });
 
   it("keeps unreadable selected paths visible with an explicit status", async () => {
@@ -163,7 +163,7 @@ describe("resolveTargets Git selection", () => {
     );
 
     expect(result["source"]).toHaveLength(1);
-    expect(result["source"]![0]).toEqual({
+    expect(result["source"]?.[0]).toEqual({
       path: "blocked.js",
       text: null,
       status: "unreadable",
@@ -187,18 +187,18 @@ describe("resolveTargets Git selection", () => {
       },
     );
 
-    expect(result["everything"]![0]).toBe(result["changes"]![0]);
-    expect(result["everything"]![0]).toMatchObject({
+    expect(result["everything"]?.[0]).toBe(result["changes"]?.[0]);
+    expect(result["everything"]?.[0]).toMatchObject({
       changed: true,
       text: "dirty\n",
       status: "present",
     });
-    expect(result["changes"]![0]).toMatchObject({
+    expect(result["changes"]?.[0]).toMatchObject({
       changed: true,
       text: "dirty\n",
       status: "present",
     });
-    expect(result["changes"]![0]!.contentHash).toBe(result["everything"]![0]!.contentHash);
+    expect(result["changes"]?.[0]?.contentHash).toBe(result["everything"]?.[0]?.contentHash);
   });
 
   it("supports staged and untracked files in a repository without HEAD", async () => {
@@ -213,8 +213,8 @@ describe("resolveTargets Git selection", () => {
       { cwd: toAbsolutePath(cwd) },
     );
 
-    expect(result["changes"]!.map((file) => file.path)).toEqual(["staged.js", "untracked.js"]);
-    expect(result["indexOnly"]!.map((file) => file.path)).toEqual(["staged.js"]);
+    expect(result["changes"]?.map((file) => file.path)).toEqual(["staged.js", "untracked.js"]);
+    expect(result["indexOnly"]?.map((file) => file.path)).toEqual(["staged.js"]);
   });
 
   it.each(["changed", "staged"] as const)(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgv } from "../../src/cli/parse-argv.ts";
+import { parseArgv } from "../../../src/cli/parse-argv.ts";
 
 describe("vNext CLI argument parsing", () => {
   it("defaults to run and accepts an optional invocation", () => {

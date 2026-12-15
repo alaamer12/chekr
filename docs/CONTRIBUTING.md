@@ -16,10 +16,10 @@ Consumer projects bootstrap CHEKR config and a starter checker with `bunx chekr 
 |---|---|
 | `bun run build` | Compile `src/**/*.ts` -> `dist/` with `.d.ts` declarations via TypeScript 7 (`tsgo`) |
 | `bun run typecheck` | Run strict TypeScript 7 typechecking including `src/types/negative-tests.ts` |
-| `bun run lint` | Run Biome across `src/` and `__tests__/` (enforces `noExplicitAny`, `useImportType`) |
+| `bun run lint` | Run Biome across `src/`, `tests/`, `examples/` with `--error-on-warnings` (zero warnings tolerated; enforces `noExplicitAny`, `useImportType`) |
 | `bun run lint:fix` | Apply Biome fixes |
-| `bun run test:all` | Run the Vitest test suite |
-| `bun run verify` | Lint, typecheck, build, and tests |
+| `bun run test:all` | Run the Vitest suite (`tests/unit/` + `tests/integration/`) |
+| `bun run verify` | Lint, typecheck, build, and tests — the local gate; must exit 0 |
 
 ## Architecture & Binding Specifications
 

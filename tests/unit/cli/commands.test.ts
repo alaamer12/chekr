@@ -1,11 +1,11 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { executeCli } from "../../src/cli/execute.ts";
-import { parseArgv } from "../../src/cli/parse-argv.ts";
-import { createRunOptions, resolveOutputFormat } from "../../src/cli/run-options.ts";
-import { renderRunReport, runExitCode } from "../../src/commands/run.ts";
-import type { RunResult } from "../../src/types/index.ts";
+import { executeCli } from "../../../src/cli/execute.ts";
+import { parseArgv } from "../../../src/cli/parse-argv.ts";
+import { createRunOptions, resolveOutputFormat } from "../../../src/cli/run-options.ts";
+import { renderRunReport, runExitCode } from "../../../src/commands/run.ts";
+import type { RunResult } from "../../../src/types/index.ts";
 import {
   checkerSource,
   cleanupProjects,
@@ -14,7 +14,7 @@ import {
   temporaryProject,
   writeChecker,
   writeConfig,
-} from "./helpers.ts";
+} from "../../support/cli.ts";
 
 afterEach(cleanupProjects);
 

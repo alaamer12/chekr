@@ -1,34 +1,35 @@
 /**
- * matchesScope — cross-platform file path scope matching.
+ * matchesScope — cross-platform file path scope matching with compiled RegExp caching.
  *
- * Supports two pattern types:
- *   - Glob patterns containing ** (e.g. "GLOB_BLOCKIYAS" → matches any path with /blockiyas/ segment)
- *   - Prefix patterns (e.g. "capabilities/", "packages/")
- *
- * Normalises backslashes to forward slashes before matching so that
- * Windows paths (e.g. "panels\\welcome\\blockiyas\\...") are correctly
- * matched by forward-slash glob patterns.
- *
- * @param {string} filePath - File path to test (may contain backslashes on Windows)
- * @param {string[]} scope - Array of glob or prefix patterns
- * @returns {boolean}
+ * Compiles each glob pattern ONCE per process instead of re-building RegExp
+ * objects on every file × checker evaluation.
  */
-export function matchesScope(filePath, scope) {
-  // Normalise to forward slashes for cross-platform glob matching
-  const normalisedPath = filePath.replace(/\\/g, "/");
-  return scope.some((pattern) => {
-    if (pattern.includes("**")) {
-      // Glob pattern — escape special regex chars except * and **
-      const regexPattern = pattern
-        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*\*/g, "___DOUBLESTAR___")
-        .replace(/\*/g, "[^/]*")
-        .replace(/___DOUBLESTAR___/g, ".*");
 
-      const regex = new RegExp(`^${regexPattern}$`);
-      return regex.test(normalisedPath);
+const compiledGlobCache = new Map();
+
+function getGlobRegex(pattern) {
+  let regex = compiledGlobCache.get(pattern);
+  if (regex === undefined) {
+    const regexPattern = pattern
+      .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, "___DOUBLESTAR___")
+      .replace(/\*/g, "[^/]*")
+      .replace(/___DOUBLESTAR___/g, ".*");
+    regex = new RegExp(`^${regexPattern}$`);
+    compiledGlobCache.set(pattern, regex);
+  }
+  return regex;
+}
+
+export function matchesScope(filePath, scope) {
+  const normalisedPath = filePath.includes("\\") ? filePath.replace(/\\/g, "/") : filePath;
+  for (let i = 0; i < scope.length; i += 1) {
+    const pattern = scope[i];
+    if (pattern.includes("**") || pattern.includes("*")) {
+      if (getGlobRegex(pattern).test(normalisedPath)) return true;
+    } else if (normalisedPath.startsWith(pattern)) {
+      return true;
     }
-    // Prefix match — also normalised
-    return normalisedPath.startsWith(pattern);
-  });
+  }
+  return false;
 }

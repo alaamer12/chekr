@@ -4,6 +4,7 @@ import type {
   CanonicalIssueId,
   CheckerLanguage,
   CheckerName,
+  CheckerScope,
   ColumnNumber,
   ContentHash,
   DescriptionText,
@@ -67,9 +68,19 @@ export interface ProgressUpdate {
   readonly total: ProgressCount;
 }
 
+export interface RunMemory {
+  memo<TValue>(key: string, compute: () => TValue): TValue;
+  memoAsync<TValue>(key: string, compute: () => Promise<TValue>): Promise<TValue>;
+  getLines(file: FileSnapshot): readonly string[];
+}
+
 export interface CheckerCache {
   get<TValue = PreparedState>(key: CacheKey | FileText): Promise<TValue | undefined>;
   set(key: CacheKey | FileText, value: PreparedState): Promise<void>;
+  getMany?<TValue = PreparedState>(
+    keys: readonly (CacheKey | FileText)[],
+  ): Promise<ReadonlyMap<string, TValue>>;
+  setMany?(entries: ReadonlyArray<readonly [CacheKey | FileText, PreparedState]>): Promise<void>;
 }
 
 export interface CheckerPrepareInput<TParams extends ResolvedParameterBag = ResolvedParameterBag> {
@@ -79,6 +90,7 @@ export interface CheckerPrepareInput<TParams extends ResolvedParameterBag = Reso
   readonly signal: AbortSignal;
   readonly progress: (update: ProgressUpdate) => void;
   readonly cache: CheckerCache;
+  readonly memory?: RunMemory;
 }
 
 export interface CheckerRunInput<
@@ -168,6 +180,8 @@ export interface CheckerDescriptor<
   readonly children?: CheckerChildren;
   readonly familyType?: FamilyType;
   readonly isolation?: IsolationMode;
+  readonly scope?: CheckerScope;
+  readonly cache?: FeatureFlag;
   readonly prepare?: (
     input: CheckerPrepareInput<InferParameters<TDefs> & ResolvedParameterBag>,
   ) => TPrepared | Promise<TPrepared>;
@@ -190,6 +204,8 @@ export interface CheckerTreeNode {
   readonly doc?: DocstringText;
   readonly familyType?: FamilyType;
   readonly isolation?: IsolationMode;
+  readonly scope?: CheckerScope;
+  readonly cache?: FeatureFlag;
   readonly definition: AnyCheckerDescriptor;
   readonly children: readonly CheckerTreeNode[];
 }
@@ -200,6 +216,7 @@ export interface LoadedChecker {
   readonly tree: CheckerTreeNode;
   readonly sourceHash: SourceHash;
   readonly language: CheckerLanguage;
+  readonly compiledHref?: string;
 }
 
 export interface ResolvedCheckerEntry {
@@ -215,6 +232,9 @@ export interface ResolvedCheckerEntry {
   readonly doc?: DocstringText;
   readonly description: DescriptionText;
   readonly childPath: readonly CheckerName[];
+  readonly scope?: CheckerScope;
+  readonly cache?: FeatureFlag;
+  readonly compiledHref?: string;
   readonly definition: AnyCheckerDescriptor;
   readonly sourceHash: SourceHash;
 }
@@ -235,6 +255,9 @@ export interface SingleExecutionUnit {
   readonly description: DescriptionText;
   readonly childPath: readonly CheckerName[];
   readonly sourceHash: SourceHash;
+  readonly scope?: CheckerScope;
+  readonly cache?: FeatureFlag;
+  readonly compiledHref?: string;
 }
 
 export interface RelationshipChildUnit {
@@ -251,6 +274,8 @@ export interface RelationshipChildUnit {
   readonly description: DescriptionText;
   readonly childPath: readonly CheckerName[];
   readonly sourceHash: SourceHash;
+  readonly scope?: CheckerScope;
+  readonly cache?: FeatureFlag;
 }
 
 export interface RelationshipExecutionUnit {
@@ -267,6 +292,8 @@ export interface RelationshipExecutionUnit {
   readonly doc?: DocstringText;
   readonly description: DescriptionText;
   readonly sourceHash: SourceHash;
+  readonly cache?: FeatureFlag;
+  readonly compiledHref?: string;
   readonly children: readonly RelationshipChildUnit[];
 }
 

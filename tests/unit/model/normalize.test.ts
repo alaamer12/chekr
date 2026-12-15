@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCheckerResult } from "../../src/model/index.ts";
+import { normalizeCheckerResult } from "../../../src/model/index.ts";
+import { must } from "../../support/must.ts";
+
+function firstIssue(checker: string, raw: unknown) {
+  return must(normalizeCheckerResult(checker, raw).issues[0], "first normalized issue");
+}
 
 const validIssue = {
   rule: "no-raw-color",
@@ -64,8 +69,8 @@ describe("normalizeCheckerResult", () => {
       ],
     };
 
-    const first = normalizeCheckerResult("duplicates", { issues: [rawIssue] }).issues[0]!;
-    const second = normalizeCheckerResult("other-duplicates", { issues: [rawIssue] }).issues[0]!;
+    const first = firstIssue("duplicates", { issues: [rawIssue] });
+    const second = firstIssue("other-duplicates", { issues: [rawIssue] });
 
     expect(first.id).not.toBe(second.id);
     expect(first.occurrences.map((occurrence) => occurrence.role)).toEqual(["left", "right"]);
@@ -78,8 +83,8 @@ describe("normalizeCheckerResult", () => {
       fixStrategy: "use-token",
       metadata: { source: "first" },
     };
-    const first = normalizeCheckerResult("colors", { issues: [base] }).issues[0]!;
-    const equivalent = normalizeCheckerResult("colors", {
+    const first = firstIssue("colors", { issues: [base] });
+    const equivalent = firstIssue("colors", {
       issues: [
         {
           ...base,
@@ -88,10 +93,10 @@ describe("normalizeCheckerResult", () => {
           occurrences: [{ file: "src/other.js", line: 99, column: 7 }],
         },
       ],
-    }).issues[0]!;
+    });
 
     expect(equivalent.id).toBe(first.id);
-    expect(first.id).toEqual(normalizeCheckerResult("colors", { issues: [base] }).issues[0]!.id);
+    expect(first.id).toBe(firstIssue("colors", { issues: [base] }).id);
   });
 
   it.each([
@@ -102,19 +107,18 @@ describe("normalizeCheckerResult", () => {
     ["severity", { severity: "warning" }],
   ])("includes %s in fallback identity", (_label, patch) => {
     const base = { ...validIssue, fixStrategy: "use-token" };
-    const first = normalizeCheckerResult("colors", { issues: [base] }).issues[0]!;
-    const changed = normalizeCheckerResult("colors", { issues: [{ ...base, ...patch }] })
-      .issues[0]!;
+    const first = firstIssue("colors", { issues: [base] });
+    const changed = firstIssue("colors", { issues: [{ ...base, ...patch }] });
     expect(changed.id).not.toBe(first.id);
   });
 
   it("keeps explicit identity stable when descriptive metadata changes", () => {
-    const first = normalizeCheckerResult("colors", {
+    const first = firstIssue("colors", {
       issues: [{ ...validIssue, issueId: "raw-color", message: "First" }],
-    }).issues[0]!;
-    const second = normalizeCheckerResult("colors", {
+    });
+    const second = firstIssue("colors", {
       issues: [{ ...validIssue, issueId: "raw-color", message: "Second" }],
-    }).issues[0]!;
+    });
     expect(second.id).toBe(first.id);
   });
 
@@ -125,13 +129,15 @@ describe("normalizeCheckerResult", () => {
       stats: metadata,
     });
 
-    expect(Object.hasOwn(result.issues[0]!.metadata!, "__proto__")).toBe(true);
-    expect(
-      Object.getOwnPropertyDescriptor(result.issues[0]!.metadata!, "__proto__")?.value,
-    ).toEqual({
+    const issueMetadata = must(
+      must(result.issues[0], "normalized issue").metadata,
+      "issue metadata",
+    );
+    expect(Object.hasOwn(issueMetadata, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(issueMetadata, "__proto__")?.value).toEqual({
       polluted: true,
     });
-    expect(Object.getPrototypeOf(result.issues[0]!.metadata!)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(issueMetadata)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
     expect(Object.hasOwn(result.stats, "__proto__")).toBe(true);
   });

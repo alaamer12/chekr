@@ -24,6 +24,8 @@ const CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "invocations",
   "concurrency",
   "isolation",
+  "cache",
+  "timeoutMs",
 ]);
 const TARGET_FIELDS: ReadonlySet<string> = new Set([
   "root",
@@ -343,6 +345,15 @@ export function validateConfigRuntime(config: unknown): ChekrConfig {
   }
   if (config["isolation"] !== undefined) {
     assertIsolation(config["isolation"], "config.isolation");
+  }
+  if (config["cache"] !== undefined && typeof config["cache"] !== "boolean") {
+    throw new TypeError("config.cache must be a boolean");
+  }
+  if (
+    config["timeoutMs"] !== undefined &&
+    (typeof config["timeoutMs"] !== "number" || !Number.isFinite(config["timeoutMs"]) || config["timeoutMs"] <= 0)
+  ) {
+    throw new TypeError("config.timeoutMs must be a positive number");
   }
 
   const targets = validateTargets(config["targets"]);

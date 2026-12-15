@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { isPlainObject, validateCheckerRuntime } from "../../contracts/index.ts";
@@ -17,12 +16,15 @@ import {
   toDocstringText,
   toSourceHash,
 } from "../../types/index.ts";
+import { hashString } from "../hash/fast-hash.ts";
 import { extractModuleDocstring } from "./docstring.ts";
 import { isTypeScriptFile, type ModuleGraphFile, prepareImportableModuleUrl } from "./ts-loader.ts";
 
 const STATIC_IMPORT_PATTERN =
   /\b(?:import|export)\s+(?:[^;]*?\s+from\s+)?["'](\.{1,2}\/[^"']+)["']/g;
 const DYNAMIC_IMPORT_PATTERN = /\bimport\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
+
+const loadedByHrefCache = new Map<string, Promise<AnyCheckerDescriptor>>();
 
 async function isFile(filePath: string): Promise<boolean> {
   try {
@@ -90,7 +92,6 @@ export function moduleGraphHash(
   entryFile: AbsolutePath,
   files: readonly ModuleGraphFile[],
 ): SourceHash {
-  const hash = createHash("sha256");
   const root = dirname(entryFile);
   const ordered = [...files].sort((left, right) => {
     const leftPath = relative(root, left.file);
@@ -100,14 +101,12 @@ export function moduleGraphHash(
     return 0;
   });
 
+  const parts: string[] = [];
   for (const file of ordered) {
-    hash.update(relative(root, file.file));
-    hash.update("\0");
-    hash.update(file.source);
-    hash.update("\0");
+    parts.push(relative(root, file.file), "\0", file.source, "\0");
   }
 
-  return toSourceHash(hash.digest("hex"));
+  return toSourceHash(hashString(parts.join("")));
 }
 
 async function resolveModuleFile(modulePath: string): Promise<AbsolutePath> {
@@ -174,9 +173,39 @@ function buildCheckerTree(
     ...(doc !== undefined ? { doc } : {}),
     ...(familyType !== undefined ? { familyType } : {}),
     ...(definition.isolation !== undefined ? { isolation: definition.isolation } : {}),
+    ...(definition.scope !== undefined ? { scope: definition.scope } : {}),
+    ...(definition.cache !== undefined ? { cache: definition.cache } : {}),
     definition,
     children,
   };
+}
+
+/**
+ * Fast path for worker threads/processes: import the pre-compiled module URL
+ * prepared by the Main Thread without re-walking or re-transpiling the graph!
+ */
+export async function importCompiledCheckerDefinition(
+  compiledHref: string,
+  moduleLabel: string,
+): Promise<AnyCheckerDescriptor> {
+  const cached = loadedByHrefCache.get(compiledHref);
+  if (cached !== undefined) return cached;
+
+  const pending = (async (): Promise<AnyCheckerDescriptor> => {
+    const loadedModule = (await import(compiledHref)) as { readonly default?: unknown };
+    if (loadedModule.default === undefined) {
+      throw missingDefaultExportError(moduleLabel);
+    }
+    return validateCheckerRuntime(loadedModule.default, `Checker(${moduleLabel})`);
+  })();
+
+  loadedByHrefCache.set(compiledHref, pending);
+  try {
+    return await pending;
+  } catch (error) {
+    loadedByHrefCache.delete(compiledHref);
+    throw error;
+  }
 }
 
 export async function loadChecker(modulePath: string, cwd: AbsolutePath): Promise<LoadedChecker> {
@@ -193,12 +222,7 @@ export async function loadChecker(modulePath: string, cwd: AbsolutePath): Promis
     cwd,
   });
 
-  const loadedModule = (await import(href)) as { readonly default?: unknown };
-  if (loadedModule.default === undefined) {
-    throw missingDefaultExportError(modulePath);
-  }
-
-  const definition = validateCheckerRuntime(loadedModule.default, `Checker(${modulePath})`);
+  const definition = await importCompiledCheckerDefinition(href, modulePath);
   const rootName = toCheckerName(definition.name);
   const tree = buildCheckerTree(definition, rootName, moduleDoc);
 
@@ -208,5 +232,6 @@ export async function loadChecker(modulePath: string, cwd: AbsolutePath): Promis
     tree,
     sourceHash,
     language: isTypeScriptFile(file) ? "ts" : "js",
+    compiledHref: href,
   };
 }

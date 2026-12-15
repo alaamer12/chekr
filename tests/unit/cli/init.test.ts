@@ -1,9 +1,9 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { executeCli } from "../../src/cli/execute.ts";
-import { CHECKER_TEMPLATE, CONFIG_TEMPLATE } from "../../src/commands/init.ts";
-import { cleanupProjects, contractsUrl, spawnCli, temporaryProject } from "./helpers.ts";
+import { executeCli } from "../../../src/cli/execute.ts";
+import { CHECKER_TEMPLATE, CONFIG_TEMPLATE } from "../../../src/commands/init.ts";
+import { cleanupProjects, contractsUrl, spawnCli, temporaryProject } from "../../support/cli.ts";
 
 afterEach(cleanupProjects);
 

@@ -13,6 +13,7 @@ const VALUE_OPTIONS: ReadonlySet<string> = new Set([
   "format",
   "concurrency",
   "isolation",
+  "timeout",
 ]);
 const MULTI_OPTIONS: ReadonlySet<string> = new Set(["param", "checker"]);
 const BOOLEAN_OPTIONS: ReadonlySet<string> = new Set([
@@ -21,6 +22,7 @@ const BOOLEAN_OPTIONS: ReadonlySet<string> = new Set([
   "fail-fast",
   "progress",
   "no-progress",
+  "no-cache",
   "debug",
   "force",
   "ts",
@@ -64,7 +66,8 @@ export function parseArgv(rawArgv: readonly string[]): ParsedArgv {
   let parseOptions = true;
 
   for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index]!;
+    const argument = args[index];
+    if (argument === undefined) break;
 
     if (parseOptions && argument === "--") {
       parseOptions = false;

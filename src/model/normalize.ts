@@ -1,11 +1,14 @@
 import {
   type CanonicalIssue,
+  type ColumnNumber,
   type Diagnostic,
   type ExplicitIssueId,
   type FixStrategy,
   type JsonValue,
+  type LineNumber,
   type MessageText,
   type MetadataBag,
+  type NonEmptyString,
   type NormalizedCheckerResult,
   type Occurrence,
   type OpaqueRecord,
@@ -33,6 +36,21 @@ import {
   isSeverity,
 } from "./internal.ts";
 
+function checkedLineNumber(value: unknown, label: string): LineNumber {
+  assertPositiveInteger(value, label);
+  return toLineNumber(value);
+}
+
+function checkedColumnNumber(value: unknown, label: string): ColumnNumber {
+  assertPositiveInteger(value, label);
+  return toColumnNumber(value);
+}
+
+function checkedNonEmptyString(value: unknown, label: string): NonEmptyString {
+  assertNonEmptyString(value, label);
+  return value;
+}
+
 function optionalString(record: OpaqueRecord, field: string, label: string): string | undefined {
   const value = record[field];
   if (value === undefined) return undefined;
@@ -46,21 +64,16 @@ export function normalizeOccurrence(raw: unknown, label = "occurrence"): Occurre
 
   const file = toRelativePosixPath(raw["file"], `${label}.file`);
   const line =
-    raw["line"] !== undefined
-      ? (assertPositiveInteger(raw["line"], `${label}.line`), toLineNumber(raw["line"]))
-      : undefined;
+    raw["line"] !== undefined ? checkedLineNumber(raw["line"], `${label}.line`) : undefined;
   const column =
-    raw["column"] !== undefined
-      ? (assertPositiveInteger(raw["column"], `${label}.column`), toColumnNumber(raw["column"]))
-      : undefined;
+    raw["column"] !== undefined ? checkedColumnNumber(raw["column"], `${label}.column`) : undefined;
   const endLine =
     raw["endLine"] !== undefined
-      ? (assertPositiveInteger(raw["endLine"], `${label}.endLine`), toLineNumber(raw["endLine"]))
+      ? checkedLineNumber(raw["endLine"], `${label}.endLine`)
       : undefined;
   const endColumn =
     raw["endColumn"] !== undefined
-      ? (assertPositiveInteger(raw["endColumn"], `${label}.endColumn`),
-        toColumnNumber(raw["endColumn"]))
+      ? checkedColumnNumber(raw["endColumn"], `${label}.endColumn`)
       : undefined;
 
   const readOptStr = (key: string): SnippetText | undefined => {
@@ -173,17 +186,13 @@ function normalizeDiagnostic(raw: unknown, label: string): Diagnostic {
   assertRecord(raw, label);
   assertNonEmptyString(raw["message"], `${label}.message`);
   const code =
-    raw["code"] !== undefined
-      ? (assertNonEmptyString(raw["code"], `${label}.code`), raw["code"])
-      : undefined;
+    raw["code"] !== undefined ? checkedNonEmptyString(raw["code"], `${label}.code`) : undefined;
   const file =
     raw["file"] !== undefined
-      ? (assertNonEmptyString(raw["file"], `${label}.file`), toRelativePosixPath(raw["file"]))
+      ? toRelativePosixPath(checkedNonEmptyString(raw["file"], `${label}.file`))
       : undefined;
   const line =
-    raw["line"] !== undefined
-      ? (assertPositiveInteger(raw["line"], `${label}.line`), toLineNumber(raw["line"]))
-      : undefined;
+    raw["line"] !== undefined ? checkedLineNumber(raw["line"], `${label}.line`) : undefined;
   const metadata =
     raw["metadata"] !== undefined ? cloneMetadata(raw["metadata"], `${label}.metadata`) : undefined;
 

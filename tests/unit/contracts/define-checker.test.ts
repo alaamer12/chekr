@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defineChecker } from "../../src/contracts/define-checker.ts";
+import { defineChecker } from "../../../src/contracts/define-checker.ts";
+import { must } from "../../support/must.ts";
 
 interface ParameterFixture {
   type?: unknown;
@@ -36,7 +37,7 @@ function validChecker(): CheckerFixture {
 }
 
 function parameter(checker: CheckerFixture, name: string): ParameterFixture {
-  return (checker["parameters"] as Record<string, ParameterFixture>)[name]!;
+  return must((checker.parameters as Record<string, ParameterFixture>)[name], `parameter ${name}`);
 }
 
 describe("defineChecker", () => {
@@ -91,11 +92,11 @@ describe("defineChecker", () => {
     );
 
     const type = validChecker();
-    parameter(type, "message")["type"] = "array";
+    parameter(type, "message").type = "array";
     expect(() => defineChecker(type as never)).toThrow("parameters.message.type must be one of");
 
     const validator = validChecker();
-    parameter(validator, "message")["validate"] = true;
+    parameter(validator, "message").validate = true;
     expect(() => defineChecker(validator as never)).toThrow(
       "parameters.message.validate must be a function",
     );
@@ -104,8 +105,8 @@ describe("defineChecker", () => {
   it("validates declared default types without invoking custom validators", () => {
     let calls = 0;
     const checker = validChecker();
-    parameter(checker, "message")["default"] = 1;
-    parameter(checker, "message")["validate"] = () => {
+    parameter(checker, "message").default = 1;
+    parameter(checker, "message").validate = () => {
       calls += 1;
     };
 
@@ -114,14 +115,14 @@ describe("defineChecker", () => {
     );
     expect(calls).toBe(0);
 
-    parameter(checker, "message")["default"] = "valid";
+    parameter(checker, "message").default = "valid";
     expect(() => defineChecker(checker as never)).not.toThrow();
     expect(calls).toBe(0);
   });
 
   it("rejects non-JSON defaults", () => {
     const checker = validChecker();
-    parameter(checker, "options")["default"] = { nested: new Date() };
+    parameter(checker, "options").default = { nested: new Date() };
     expect(() => defineChecker(checker as never)).toThrow(
       "parameters.options.default must be json",
     );

@@ -3,11 +3,10 @@
   "files": {
     "includes": [
       "src/**",
-      "__tests__/**",
-      "__fixtures__/**",
+      "tests/**",
       "examples/**",
       "scripts/**",
-      "!__tests__/reporters/goldens/*.json",
+      "!tests/unit/reporters/goldens/*.json",
       "!**/.chekr-cache/**",
       "!**/.chekr-graph/**"
     ]

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import * as api from "../src/index.ts";
+import * as api from "../../src/index.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +20,7 @@ describe("package exports", () => {
   });
 
   it("does not write to stdout when imported", async () => {
-    const entry = new URL("../src/index.ts", import.meta.url).href;
+    const entry = new URL("../../src/index.ts", import.meta.url).href;
     const result = await execFileAsync(
       process.execPath,
       ["--input-type=module", "-e", `await import(${JSON.stringify(entry)});`],
@@ -32,7 +32,7 @@ describe("package exports", () => {
   });
 
   it("declares the vNext binary and public subpaths", async () => {
-    const packageUrl = new URL("../package.json", import.meta.url);
+    const packageUrl = new URL("../../package.json", import.meta.url);
     const manifest = JSON.parse(await readFile(fileURLToPath(packageUrl), "utf8"));
 
     expect(manifest.bin.chekr).toBe("./dist/bin.js");

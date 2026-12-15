@@ -1,8 +1,10 @@
 import {
   type AnyCheckerDescriptor,
   type CheckerDescriptor,
+  CHECKER_SCOPES,
   FAMILY_TYPES,
   ISOLATION_MODES,
+  isCheckerScope,
   isFamilyType,
   isIsolationMode,
   isNonEmptyString,
@@ -23,6 +25,8 @@ const CHECKER_FIELDS: ReadonlySet<string> = new Set([
   "children",
   "familyType",
   "isolation",
+  "scope",
+  "cache",
 ]);
 
 function assertNonEmptyString(value: unknown, path: string): asserts value is string {
@@ -97,6 +101,12 @@ export function validateCheckerRuntime(checker: unknown, path = "Checker"): AnyC
   }
   if (checker["isolation"] !== undefined && !isIsolationMode(checker["isolation"])) {
     throw new TypeError(`${path} isolation must be one of: ${ISOLATION_MODES.join(", ")}`);
+  }
+  if (checker["scope"] !== undefined && !isCheckerScope(checker["scope"])) {
+    throw new TypeError(`${path} scope must be one of: ${CHECKER_SCOPES.join(", ")}`);
+  }
+  if (checker["cache"] !== undefined && typeof checker["cache"] !== "boolean") {
+    throw new TypeError(`${path} cache must be a boolean`);
   }
 
   const childCount = validateChildren(checker["children"], checker["name"], `${path}.children`);

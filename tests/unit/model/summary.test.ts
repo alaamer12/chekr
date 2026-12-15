@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { aggregateIssues, applySuppression, deriveSummary } from "../../src/model/index.ts";
-import type { CheckerSummary, Occurrence, SerializedError } from "../../src/types/index.ts";
-import { canonicalIssue, presentFile } from "./helpers.ts";
+import { aggregateIssues, applySuppression, deriveSummary } from "../../../src/model/index.ts";
+import type { CheckerSummary, Occurrence, SerializedError } from "../../../src/types/index.ts";
+import { canonicalIssue, presentFile } from "../../support/model.ts";
 
 describe("deriveSummary", () => {
   it("derives counts from canonical active issues", () => {

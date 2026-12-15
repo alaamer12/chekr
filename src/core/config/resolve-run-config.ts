@@ -699,6 +699,9 @@ export async function resolveRunConfig(
         ...(childNode.doc !== undefined ? { doc: childNode.doc } : {}),
         description: childNode.description,
         childPath,
+        ...(childNode.scope !== undefined ? { scope: childNode.scope } : {}),
+        ...(childNode.cache !== undefined ? { cache: childNode.cache } : {}),
+        ...(loaded.compiledHref !== undefined ? { compiledHref: loaded.compiledHref } : {}),
         definition: childNode.definition,
         sourceHash: loaded.sourceHash,
       };
@@ -723,6 +726,9 @@ export async function resolveRunConfig(
         ...(loaded.doc !== undefined ? { doc: loaded.doc } : {}),
         description: rootTree.description,
         childPath: [],
+        ...(rootTree.scope !== undefined ? { scope: rootTree.scope } : {}),
+        ...(rootTree.cache !== undefined ? { cache: rootTree.cache } : {}),
+        ...(loaded.compiledHref !== undefined ? { compiledHref: loaded.compiledHref } : {}),
         definition: loaded.definition,
         sourceHash: loaded.sourceHash,
       };
@@ -740,6 +746,9 @@ export async function resolveRunConfig(
         description: rootTree.description,
         childPath: [],
         sourceHash: loaded.sourceHash,
+        ...(rootTree.scope !== undefined ? { scope: rootTree.scope } : {}),
+        ...(rootTree.cache !== undefined ? { cache: rootTree.cache } : {}),
+        ...(loaded.compiledHref !== undefined ? { compiledHref: loaded.compiledHref } : {}),
       });
       familyTrees.push({
         name: rootName,
@@ -814,6 +823,8 @@ export async function resolveRunConfig(
         ...(loaded.doc !== undefined ? { doc: loaded.doc } : {}),
         description: rootTree.description,
         sourceHash: loaded.sourceHash,
+        ...(rootTree.cache !== undefined ? { cache: rootTree.cache } : {}),
+        ...(loaded.compiledHref !== undefined ? { compiledHref: loaded.compiledHref } : {}),
         children: enabledChildren.map((child) => ({
           name: child.name,
           localName: child.localName,
@@ -828,6 +839,8 @@ export async function resolveRunConfig(
           description: child.description,
           childPath: child.childPath,
           sourceHash: child.sourceHash,
+          ...(child.scope !== undefined ? { scope: child.scope } : {}),
+          ...(child.cache !== undefined ? { cache: child.cache } : {}),
         })),
       });
     } else {
@@ -862,6 +875,9 @@ export async function resolveRunConfig(
           description: parentUnit.description,
           childPath: [],
           sourceHash: parentUnit.sourceHash,
+          ...(rootTree.scope !== undefined ? { scope: rootTree.scope } : {}),
+          ...(rootTree.cache !== undefined ? { cache: rootTree.cache } : {}),
+          ...(loaded.compiledHref !== undefined ? { compiledHref: loaded.compiledHref } : {}),
         });
       }
       for (const child of enabledChildren) {
@@ -880,6 +896,9 @@ export async function resolveRunConfig(
           description: child.description,
           childPath: child.childPath,
           sourceHash: child.sourceHash,
+          ...(child.scope !== undefined ? { scope: child.scope } : {}),
+          ...(child.cache !== undefined ? { cache: child.cache } : {}),
+          ...(child.compiledHref !== undefined ? { compiledHref: child.compiledHref } : {}),
         });
       }
     }
@@ -901,6 +920,10 @@ export async function resolveRunConfig(
     format: executionComposed.values.format,
     concurrency,
     isolation: defaultIsolation,
+    cache: options.cache ?? config.cache ?? true,
+    ...((options.timeoutMs ?? config.timeoutMs) !== undefined
+      ? { timeoutMs: options.timeoutMs ?? config.timeoutMs }
+      : {}),
     ...(invocationName !== undefined ? { invocation: toInvocationName(invocationName) } : {}),
     warnings: overrideWarnings,
     provenance: deepFreeze(overrideProvenance),

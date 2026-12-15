@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { aggregateIssues, applySuppression } from "../../src/model/index.ts";
-import type { FileSnapshot } from "../../src/types/index.ts";
-import { canonicalIssue, presentFile } from "./helpers.ts";
+import { aggregateIssues, applySuppression } from "../../../src/model/index.ts";
+import type { FileSnapshot } from "../../../src/types/index.ts";
+import { canonicalIssue, presentFile } from "../../support/model.ts";
 
 function issue(id: string, line: number, overrides: Record<string, unknown> = {}) {
   return canonicalIssue({
@@ -123,7 +123,7 @@ describe("applySuppression", () => {
 
     expect(result.issues).toEqual([]);
     expect(result.suppressedIssues).toHaveLength(1);
-    expect(result.suppressedIssues[0]!.occurrences).toEqual([
+    expect(result.suppressedIssues[0]?.occurrences).toEqual([
       { file: "src/a.js", line: 1 },
       { file: "src/a.js", line: 2 },
     ]);
@@ -141,7 +141,7 @@ describe("applySuppression", () => {
     expect(result.suppressedIssues).toEqual([]);
     expect(result.suppressedOccurrences).toHaveLength(1);
     expect(canonical).toHaveLength(1);
-    expect(canonical[0]!.occurrences).toEqual([{ file: "src/a.js", line: 2 }]);
+    expect(canonical[0]?.occurrences).toEqual([{ file: "src/a.js", line: 2 }]);
   });
 
   it("suppresses a whole relational issue when any occurrence matches", () => {

@@ -40,7 +40,10 @@ import {
   type WorkerId,
 } from "../../types/index.ts";
 import { createCheckerCache } from "../cache/checker-cache.ts";
-import { loadChecker } from "../checkers/load-checker.ts";
+import { RunMemoryCache } from "../cache/run-memory.ts";
+import type { ChekrIndexStore } from "../cache/sqlite-store.ts";
+import { importCompiledCheckerDefinition, loadChecker } from "../checkers/load-checker.ts";
+import { mapConcurrent } from "../concurrency/limit.ts";
 import type { UnitExecutionOutcome } from "./messages.ts";
 
 function resolveDefinitionByPath(
@@ -116,6 +119,9 @@ interface LeafRunInput {
   readonly version: PackageVersion;
   readonly signal: AbortSignal;
   readonly debug: boolean;
+  readonly cacheEnabled: boolean;
+  readonly store?: ChekrIndexStore;
+  readonly memory: RunMemoryCache;
   readonly onProgress?: (checker: CheckerName, update: ProgressUpdate) => void;
   readonly onEvent?: (event: RunEvent) => void;
   readonly workerId: WorkerId;
@@ -151,6 +157,9 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     version,
     signal,
     debug,
+    cacheEnabled,
+    store,
+    memory,
     onProgress,
     onEvent,
     workerId,
@@ -206,6 +215,8 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     targetName,
     targetFingerprint,
     version,
+    enabled: cacheEnabled && definition.cache !== false,
+    ...(store !== undefined ? { store } : {}),
     onWarning: (warning) => warnings.push(warning),
   });
   const progress = (update: ProgressUpdate): void => onProgress?.(checkerName, update);
@@ -216,6 +227,7 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     signal,
     progress,
     cache,
+    memory,
     ...(parentPrepared !== undefined ? { parentPrepared } : {}),
   };
 
@@ -235,7 +247,12 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
     }
     const rawResult = await definition.run({ ...input, prepared });
     const normalized = normalizeCheckerResult(checkerName, rawResult);
-    const suppressed = applySuppression(normalized.issues, filesByPath, "@chekr-ignore");
+    const suppressed = applySuppression(
+      normalized.issues,
+      filesByPath,
+      "@chekr-ignore",
+      (file, marker) => memory.getSuppressions(file, marker),
+    );
 
     issues.push(...suppressed.issues);
     diagnostics.push(
@@ -321,6 +338,18 @@ async function runLeafDefinition(leaf: LeafRunInput): Promise<LeafOutcome> {
   };
 }
 
+async function resolveRootDefinition(
+  unit: ExecutionUnit,
+  cwd: AbsolutePath,
+): Promise<AnyCheckerDescriptor> {
+  // Fast path: import pre-compiled URL prepared by Main Thread (zero re-walk / zero re-transpile!)
+  if (unit.compiledHref !== undefined) {
+    return importCompiledCheckerDefinition(unit.compiledHref, unit.module);
+  }
+  const loaded = await loadChecker(unit.module, cwd);
+  return loaded.definition;
+}
+
 export interface RunExecutionUnitOptions {
   readonly unit: ExecutionUnit;
   readonly cwd: AbsolutePath;
@@ -328,6 +357,9 @@ export interface RunExecutionUnitOptions {
   readonly fingerprintsByTarget: Readonly<Record<string, TargetFingerprint>>;
   readonly failFast: boolean;
   readonly debug?: boolean;
+  readonly cacheEnabled?: boolean;
+  readonly store?: ChekrIndexStore;
+  readonly memory?: RunMemoryCache;
   readonly version: PackageVersion;
   readonly signal: AbortSignal;
   readonly onProgress?: (checker: CheckerName, update: ProgressUpdate) => void;
@@ -345,6 +377,9 @@ export async function runExecutionUnit(
     fingerprintsByTarget,
     failFast,
     debug = false,
+    cacheEnabled = true,
+    store,
+    memory = new RunMemoryCache(),
     version,
     signal,
     onProgress,
@@ -352,12 +387,12 @@ export async function runExecutionUnit(
     workerId = toWorkerId(0),
   } = options;
 
-  const loaded = await loadChecker(unit.module, cwd);
+  const rootDefinition = await resolveRootDefinition(unit, cwd);
 
   if (unit.kind === "single") {
     const files = targetsByName[unit.target] ?? [];
     const filesByPath = new Map(files.map((file) => [file.path, file] as const));
-    const definition = resolveDefinitionByPath(loaded.definition, unit.childPath);
+    const definition = resolveDefinitionByPath(rootDefinition, unit.childPath);
     const outcome = await runLeafDefinition({
       checkerName: unit.name,
       ...(unit.parent !== undefined ? { parentName: unit.parent } : {}),
@@ -375,6 +410,9 @@ export async function runExecutionUnit(
       version,
       signal,
       debug,
+      cacheEnabled,
+      ...(store !== undefined ? { store } : {}),
+      memory,
       ...(onProgress !== undefined ? { onProgress } : {}),
       ...(onEvent !== undefined ? { onEvent } : {}),
       workerId,
@@ -411,6 +449,8 @@ export async function runExecutionUnit(
     targetName: unit.target,
     targetFingerprint: fingerprintsByTarget[unit.target] ?? ("" as TargetFingerprint),
     version,
+    enabled: cacheEnabled && unit.cache !== false,
+    ...(store !== undefined ? { store } : {}),
     onWarning: (warning) => warnings.push(warning),
   });
 
@@ -427,15 +467,16 @@ export async function runExecutionUnit(
   let parentPrepareFailed = false;
 
   try {
-    if (loaded.definition.prepare !== undefined) {
+    if (rootDefinition.prepare !== undefined) {
       try {
-        parentPrepared = await loaded.definition.prepare({
+        parentPrepared = await rootDefinition.prepare({
           cwd,
           files: parentFiles,
           params: unit.parentParams,
           signal,
           progress: (update) => onProgress?.(unit.name, update),
           cache: parentCache,
+          memory,
         });
       } catch (error) {
         parentPrepareFailed = true;
@@ -467,8 +508,8 @@ export async function runExecutionUnit(
     if (!parentPrepareFailed) {
       let stopRemaining = false;
 
-      if (unit.runParent && typeof loaded.definition.run === "function") {
-        const { prepare: _p, dispose: _d, ...parentWithoutLifecycle } = loaded.definition;
+      if (unit.runParent && typeof rootDefinition.run === "function") {
+        const { prepare: _p, dispose: _d, ...parentWithoutLifecycle } = rootDefinition;
         const parentOutcome = await runLeafDefinition({
           checkerName: unit.name,
           familyType: "relationship",
@@ -485,6 +526,9 @@ export async function runExecutionUnit(
           version,
           signal,
           debug,
+          cacheEnabled,
+          ...(store !== undefined ? { store } : {}),
+          memory,
           ...(onProgress !== undefined ? { onProgress } : {}),
           ...(onEvent !== undefined ? { onEvent } : {}),
           workerId,
@@ -506,81 +550,135 @@ export async function runExecutionUnit(
         }
       }
 
-      for (const child of unit.children) {
-        if (signal.aborted || cancelled || stopRemaining) {
-          const reason = signal.aborted || cancelled ? "cancelled" : "fail-fast";
-          if (reason === "cancelled") cancelled = true;
-          const skippedSummary: CheckerSummary = {
-            name: child.name,
-            parent: unit.name,
+      if (!failFast && !signal.aborted && !cancelled && !stopRemaining && unit.children.length > 1) {
+        // Run independent relationship children concurrently against shared read-only parentPrepared
+        const childOutcomes = await mapConcurrent(
+          unit.children,
+          Math.min(4, unit.children.length),
+          (child) => {
+            const childFiles = targetsByName[child.target] ?? [];
+            const childFilesByPath =
+              child.target === unit.target
+                ? parentFilesByPath
+                : new Map(childFiles.map((file) => [file.path, file] as const));
+            const childDef = resolveDefinitionByPath(rootDefinition, child.childPath);
+            return runLeafDefinition({
+              checkerName: child.name,
+              parentName: unit.name,
+              familyType: "relationship",
+              ...(child.doc !== undefined ? { doc: child.doc } : {}),
+              description: child.description,
+              definition: childDef,
+              sourceHash: child.sourceHash,
+              params: child.params,
+              targetName: child.target,
+              targetFingerprint: fingerprintsByTarget[child.target] ?? ("" as TargetFingerprint),
+              files: childFiles,
+              filesByPath: childFilesByPath,
+              cwd,
+              version,
+              signal,
+              debug,
+              cacheEnabled,
+              ...(store !== undefined ? { store } : {}),
+              memory,
+              ...(onProgress !== undefined ? { onProgress } : {}),
+              ...(onEvent !== undefined ? { onEvent } : {}),
+              workerId,
+              parentPrepared,
+            });
+          },
+        );
+        for (const childOutcome of childOutcomes) {
+          summaries.push(childOutcome.summary);
+          issues.push(...childOutcome.issues);
+          errors.push(...childOutcome.errors);
+          warnings.push(...childOutcome.warnings);
+          diagnostics.push(...childOutcome.diagnostics);
+          suppressedIssues.push(...childOutcome.suppressedIssues);
+          suppressedOccurrences.push(...childOutcome.suppressedOccurrences);
+          if (childOutcome.cancelled) cancelled = true;
+        }
+      } else {
+        for (const child of unit.children) {
+          if (signal.aborted || cancelled || stopRemaining) {
+            const reason = signal.aborted || cancelled ? "cancelled" : "fail-fast";
+            if (reason === "cancelled") cancelled = true;
+            const skippedSummary: CheckerSummary = {
+              name: child.name,
+              parent: unit.name,
+              familyType: "relationship",
+              ...(child.doc !== undefined ? { doc: child.doc } : {}),
+              description: child.description,
+              status: "skipped",
+              issueIds: [],
+              durationMs: toDurationMs(0),
+              filesScanned: toFileCount(0),
+              reason,
+            };
+            summaries.push(skippedSummary);
+            onEvent?.({
+              type: "checker-end",
+              checker: child.name,
+              summary: skippedSummary,
+              workerId,
+            });
+            continue;
+          }
+
+          const childFiles = targetsByName[child.target] ?? [];
+          const childFilesByPath =
+            child.target === unit.target
+              ? parentFilesByPath
+              : new Map(childFiles.map((file) => [file.path, file] as const));
+          const childDef = resolveDefinitionByPath(rootDefinition, child.childPath);
+          const childOutcome = await runLeafDefinition({
+            checkerName: child.name,
+            parentName: unit.name,
             familyType: "relationship",
             ...(child.doc !== undefined ? { doc: child.doc } : {}),
             description: child.description,
-            status: "skipped",
-            issueIds: [],
-            durationMs: toDurationMs(0),
-            filesScanned: toFileCount(0),
-            reason,
-          };
-          summaries.push(skippedSummary);
-          onEvent?.({
-            type: "checker-end",
-            checker: child.name,
-            summary: skippedSummary,
+            definition: childDef,
+            sourceHash: child.sourceHash,
+            params: child.params,
+            targetName: child.target,
+            targetFingerprint: fingerprintsByTarget[child.target] ?? ("" as TargetFingerprint),
+            files: childFiles,
+            filesByPath: childFilesByPath,
+            cwd,
+            version,
+            signal,
+            debug,
+            cacheEnabled,
+            ...(store !== undefined ? { store } : {}),
+            memory,
+            ...(onProgress !== undefined ? { onProgress } : {}),
+            ...(onEvent !== undefined ? { onEvent } : {}),
             workerId,
+            parentPrepared,
           });
-          continue;
-        }
 
-        const childFiles = targetsByName[child.target] ?? [];
-        const childFilesByPath =
-          child.target === unit.target
-            ? parentFilesByPath
-            : new Map(childFiles.map((file) => [file.path, file] as const));
-        const childDef = resolveDefinitionByPath(loaded.definition, child.childPath);
-        const childOutcome = await runLeafDefinition({
-          checkerName: child.name,
-          parentName: unit.name,
-          familyType: "relationship",
-          ...(child.doc !== undefined ? { doc: child.doc } : {}),
-          description: child.description,
-          definition: childDef,
-          sourceHash: child.sourceHash,
-          params: child.params,
-          targetName: child.target,
-          targetFingerprint: fingerprintsByTarget[child.target] ?? ("" as TargetFingerprint),
-          files: childFiles,
-          filesByPath: childFilesByPath,
-          cwd,
-          version,
-          signal,
-          debug,
-          ...(onProgress !== undefined ? { onProgress } : {}),
-          ...(onEvent !== undefined ? { onEvent } : {}),
-          workerId,
-          parentPrepared,
-        });
-
-        summaries.push(childOutcome.summary);
-        issues.push(...childOutcome.issues);
-        errors.push(...childOutcome.errors);
-        warnings.push(...childOutcome.warnings);
-        diagnostics.push(...childOutcome.diagnostics);
-        suppressedIssues.push(...childOutcome.suppressedIssues);
-        suppressedOccurrences.push(...childOutcome.suppressedOccurrences);
-        if (childOutcome.cancelled) cancelled = true;
-        if (
-          failFast &&
-          (childOutcome.summary.status === "failed" || childOutcome.summary.status === "error")
-        ) {
-          stopRemaining = true;
+          summaries.push(childOutcome.summary);
+          issues.push(...childOutcome.issues);
+          errors.push(...childOutcome.errors);
+          warnings.push(...childOutcome.warnings);
+          diagnostics.push(...childOutcome.diagnostics);
+          suppressedIssues.push(...childOutcome.suppressedIssues);
+          suppressedOccurrences.push(...childOutcome.suppressedOccurrences);
+          if (childOutcome.cancelled) cancelled = true;
+          if (
+            failFast &&
+            (childOutcome.summary.status === "failed" || childOutcome.summary.status === "error")
+          ) {
+            stopRemaining = true;
+          }
         }
       }
     }
   } finally {
-    if (loaded.definition.dispose !== undefined) {
+    if (rootDefinition.dispose !== undefined) {
       try {
-        await loaded.definition.dispose(parentPrepared);
+        await rootDefinition.dispose(parentPrepared);
       } catch (error) {
         if (!signal.aborted) {
           const structured = checkerDisposeError(unit.name, error);

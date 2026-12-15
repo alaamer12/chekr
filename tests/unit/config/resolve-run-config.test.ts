@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { defineConfig } from "../../src/contracts/define-config.ts";
-import { resolveRunConfig } from "../../src/core/config/resolve-run-config.ts";
+import { defineConfig } from "../../../src/contracts/define-config.ts";
+import { resolveRunConfig } from "../../../src/core/config/resolve-run-config.ts";
 
-const contractsUrl = new URL("../../src/contracts/index.ts", import.meta.url).href;
+const contractsUrl = new URL("../../../src/contracts/index.ts", import.meta.url).href;
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
@@ -120,11 +120,11 @@ describe("resolveRunConfig", () => {
         options: { layer: "programmatic" },
       },
     });
-    expect(resolved.checkers[1]!.params).toEqual({ label: "registration" });
+    expect(resolved.checkers[1]?.params).toEqual({ label: "registration" });
     expect(resolved.targets).toEqual({ source: "staged", docs: "staged" });
     expect(resolved.params).toEqual({
-      first: resolved.checkers[0]!.params,
-      second: resolved.checkers[1]!.params,
+      first: resolved.checkers[0]?.params,
+      second: resolved.checkers[1]?.params,
     });
     expect(resolved.failFast).toBe(false);
     expect(resolved.grouping).toEqual({ by: "checker" });
@@ -200,7 +200,7 @@ describe("resolveRunConfig", () => {
       { cwd, invocation: "review" },
     );
 
-    expect(resolved.checkers[0]!.params).toEqual({});
+    expect(resolved.checkers[0]?.params).toEqual({});
   });
 
   it("rejects unknown parameters for selected checkers", async () => {

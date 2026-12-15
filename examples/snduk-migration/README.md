@@ -10,7 +10,7 @@ This example migrates the 35 active checkers from the Snduk `.chekr/checks` suit
 - `support/adapter.js` converts legacy return shapes into canonical issues and occurrences.
 - `support/chekr-utils.js` provides the legacy ignore-line helper used internally by migrated checkers.
 - `support/chekr-mesh.js` preserves the old mesh call surface while CHEKR vNext owns execution and caching.
-- The function-duplication checker uses the faithful Babel-backed pipeline in `packages/cli/__fixtures__/duplication/`.
+- The function-duplication checker uses the faithful Babel-backed pipeline in `tests/fixtures/duplication/`.
 
 ## Run
 

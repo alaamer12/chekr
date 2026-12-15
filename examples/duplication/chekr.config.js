@@ -12,7 +12,7 @@ export default defineConfig({
   },
   checkers: {
     "function-duplication": {
-      module: "../../__fixtures__/duplication",
+      module: "../../tests/fixtures/duplication",
       target: "source",
     },
   },

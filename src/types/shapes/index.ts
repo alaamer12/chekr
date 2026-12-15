@@ -22,6 +22,7 @@ export type {
   RelationshipChildUnit,
   RelationshipExecutionUnit,
   ResolvedCheckerEntry,
+  RunMemory,
   SingleExecutionUnit,
   UnreadableFileSnapshot,
 } from "./checker.ts";

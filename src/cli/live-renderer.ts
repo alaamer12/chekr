@@ -9,6 +9,7 @@ import { singleLine } from "./text.ts";
 
 const RULE_WIDTH = 70;
 const BAR_WIDTH = 12;
+const FRAME_INTERVAL_MS = 66; // ~15 FPS cap prevents Main Thread terminal thrashing
 
 function paint(text: string, code: string, color: boolean): string {
   return color ? `\u001B[${code}m${text}\u001B[0m` : text;
@@ -31,6 +32,7 @@ interface LiveTaskState {
   readonly issueCount: number;
   readonly durationMs: number;
   readonly workerId: number;
+  readonly cached?: boolean;
   readonly phase?: string;
   readonly reason?: SkipReason;
 }
@@ -64,9 +66,21 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
     workers: 1,
     tasks: new Map<string, LiveTaskState>(),
     renderedLines: 0,
+    lastRenderAt: 0,
   };
+  let scheduledTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function renderFrame(): void {
+  function clearScheduled(): void {
+    if (scheduledTimer !== undefined) {
+      clearTimeout(scheduledTimer);
+      scheduledTimer = undefined;
+    }
+  }
+
+  function renderFrameNow(): void {
+    clearScheduled();
+    state.lastRenderAt = Date.now();
+
     const lines: string[] = [
       `  ${paint("CHEKR", "1;36", color)}  running ${state.families.length} root checker(s) (${state.totalTasks} tasks) · ${state.totalFiles} files · ${state.workers} workers`,
       `  ${paint("─".repeat(RULE_WIDTH), "2", color)}`,
@@ -127,9 +141,12 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
               : task.issueCount > 0
                 ? paint(`${task.issueCount} issue(s)`, "1;31", color)
                 : paint("0 issues", "2", color);
+          const timing = task.cached === true
+            ? paint("(cached)", "1;36", color)
+            : paint(`(${task.durationMs}ms)`, "2", color);
           const total = task.total || state.totalFiles;
           lines.push(
-            `  ${branch} ${icon} ${paddedLabel} ${total}/${total} files  ${progressBar(total, total)}  ${detail} ${paint(`(${task.durationMs}ms)`, "2", color)}`,
+            `  ${branch} ${icon} ${paddedLabel} ${total}/${total} files  ${progressBar(total, total)}  ${detail} ${timing}`,
           );
         } else if (task.status === "skipped") {
           lines.push(
@@ -157,6 +174,23 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
     state.renderedLines = lines.length;
   }
 
+  function requestRender(immediate = false): void {
+    if (!isTTY) return;
+    if (immediate) {
+      renderFrameNow();
+      return;
+    }
+    const elapsed = Date.now() - state.lastRenderAt;
+    if (elapsed >= FRAME_INTERVAL_MS) {
+      renderFrameNow();
+    } else if (scheduledTimer === undefined) {
+      scheduledTimer = setTimeout(() => {
+        scheduledTimer = undefined;
+        renderFrameNow();
+      }, FRAME_INTERVAL_MS - elapsed);
+    }
+  }
+
   return {
     onEvent(event: RunEvent): void {
       if (event.type === "run-start") {
@@ -178,7 +212,7 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
             });
           }
         }
-        if (isTTY && state.families.length > 0) renderFrame();
+        if (isTTY && state.families.length > 0) requestRender(true);
         return;
       }
 
@@ -193,7 +227,7 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
           workerId: event.workerId,
           phase: "scanning",
         });
-        if (isTTY) renderFrame();
+        if (isTTY) requestRender(false);
         else {
           const w = event.workerId > 0 ? ` [worker #${event.workerId}]` : "";
           writeOutput(`[${singleLine(event.checker)}] start${w}\n`);
@@ -211,20 +245,25 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
           issueCount: summary.issueIds.length,
           durationMs: summary.durationMs,
           workerId: prev?.workerId ?? event.workerId,
+          ...(summary.cached !== undefined ? { cached: summary.cached } : {}),
           ...(summary.reason !== undefined ? { reason: summary.reason } : {}),
         });
-        if (isTTY) renderFrame();
+        if (isTTY) requestRender(false);
         else {
+          const tag = summary.cached === true ? "cached" : `${summary.durationMs}ms`;
           writeOutput(
-            `[${singleLine(event.checker)}] ${summary.status} (${summary.issueIds.length} issues, ${summary.durationMs}ms)\n`,
+            `[${singleLine(event.checker)}] ${summary.status} (${summary.issueIds.length} issues, ${tag})\n`,
           );
         }
         return;
       }
 
-      if (event.type === "run-end" && isTTY && state.renderedLines > 0) {
-        writeOutput(`\u001B[${state.renderedLines}A\u001B[0J`);
-        state.renderedLines = 0;
+      if (event.type === "run-end") {
+        clearScheduled();
+        if (isTTY && state.renderedLines > 0) {
+          writeOutput(`\u001B[${state.renderedLines}A\u001B[0J`);
+          state.renderedLines = 0;
+        }
       }
     },
 
@@ -241,7 +280,7 @@ export function createLiveRenderer(options: LiveRendererOptions = {}): LiveRende
             completed: update.completed,
             total: update.total,
           });
-          renderFrame();
+          requestRender(false);
         }
       } else {
         writeOutput(`[${name}] ${phase} ${update.completed}/${update.total}\n`);

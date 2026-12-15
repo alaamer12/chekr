@@ -16,6 +16,8 @@ const RUN_OPTIONS: readonly (readonly [string, string])[] = [
   ["--staged", "Run selected targets against staged Git files"],
   ["--concurrency <n|auto>", "Parallel worker/process limit (default: auto)"],
   ["--isolation <worker|process|inline>", "Execution isolation mode (default: worker)"],
+  ["--no-cache", "Bypass the SQLite incremental result & per-file cache"],
+  ["--timeout <ms>", "Per-worker stall timeout in milliseconds (default: 120000)"],
   ["--fail-fast", "Stop after the first failed or errored checker"],
   ["--group-by <mode>", "auto, none, rule, fixStrategy, checker, or severity"],
   ["--format <agent|terminal>", "Report format (default: terminal for TTY, agent otherwise)"],

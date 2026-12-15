@@ -41,6 +41,7 @@ export type ParentToWorkerMessage =
       readonly fingerprintsByTarget: Readonly<Record<string, TargetFingerprint>>;
       readonly failFast: boolean;
       readonly debug: boolean;
+      readonly cacheEnabled: boolean;
       readonly version: PackageVersion;
     }
   | {

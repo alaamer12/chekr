@@ -1,10 +1,14 @@
 import { type FileSnapshot, toWorkerId } from "../../types/index.ts";
+import { RunMemoryCache } from "../cache/run-memory.ts";
+import { initFastHash } from "../hash/fast-hash.ts";
 import type { ParentToWorkerMessage, WorkerToParentMessage } from "./messages.ts";
 import { runExecutionUnit } from "./run-unit.ts";
 
 const workerId = toWorkerId(Number(process.env["CHEKR_WORKER_ID"] ?? "1"));
 const targetCache = new Map<string, readonly FileSnapshot[]>();
 const activeControllers = new Map<number, AbortController>();
+const workerMemory = new RunMemoryCache();
+const hashReady = initFastHash();
 
 function send(message: WorkerToParentMessage): void {
   if (typeof process.send === "function") {
@@ -30,8 +34,18 @@ process.on("message", async (message: ParentToWorkerMessage) => {
   }
 
   if (message.type === "run") {
-    const { taskId, unit, cwd, targetsPayload, fingerprintsByTarget, failFast, debug, version } =
-      message;
+    await hashReady;
+    const {
+      taskId,
+      unit,
+      cwd,
+      targetsPayload,
+      fingerprintsByTarget,
+      failFast,
+      debug,
+      cacheEnabled,
+      version,
+    } = message;
 
     for (const [targetName, entry] of Object.entries(targetsPayload)) {
       const cacheKey = `${targetName}\0${entry.fingerprint}`;
@@ -55,6 +69,8 @@ process.on("message", async (message: ParentToWorkerMessage) => {
         fingerprintsByTarget,
         failFast,
         debug,
+        cacheEnabled,
+        memory: workerMemory,
         version,
         signal: controller.signal,
         workerId,
