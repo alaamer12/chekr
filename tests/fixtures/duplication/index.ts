@@ -350,6 +350,32 @@ export default defineChecker({
     };
     const orderedFiles = [...files].sort((left, right) => compareText(left.path, right.path));
 
+    // Batch-fetch cached file analyses in ONE call when `cache.getMany` is supported
+    const keyByFileIndex = new Map();
+    const keysToFetch = [];
+    for (const [index, file] of orderedFiles.entries()) {
+      if (
+        file.status === "present" &&
+        file.text !== null &&
+        !(config.exclude.generatedFiles && file.text.includes("@generated"))
+      ) {
+        const contentHash = file.contentHash ?? hashText(file.text);
+        const key = cacheKey(contentHash);
+        keyByFileIndex.set(index, key);
+        keysToFetch.push(key);
+      }
+    }
+
+    let prefetched = null;
+    if (keysToFetch.length > 0 && typeof cache?.getMany === "function") {
+      try {
+        prefetched = await cache.getMany(keysToFetch);
+      } catch {
+        prefetched = null;
+      }
+    }
+
+    const pendingWrites = [];
     for (const [index, file] of orderedFiles.entries()) {
       signal.throwIfAborted();
       if (file.status !== "present" || file.text === null) {
@@ -358,9 +384,8 @@ export default defineChecker({
       } else if (config.exclude.generatedFiles && file.text.includes("@generated")) {
         prepared.filesExcluded += 1;
       } else {
-        const contentHash = file.contentHash ?? hashText(file.text);
-        const key = cacheKey(contentHash);
-        const cached = await readCache(cache, key);
+        const key = keyByFileIndex.get(index);
+        const cached = prefetched !== null ? prefetched.get(key) : await readCache(cache, key);
         if (isCachedAnalysis(cached)) {
           prepared.functions.push(...cached.functions.map((fn) => ({ ...fn, file: file.path })));
           prepared.diagnostics.push(
@@ -379,15 +404,28 @@ export default defineChecker({
             ...parsed.diagnostics.map((diagnostic) => ({ ...diagnostic, file: file.path })),
           );
           prepared.parserFallbacks += parsed.diagnostics.length;
-          await writeCache(cache, key, {
+          const record = {
             schema: CACHE_SCHEMA,
             functions,
             parserDiagnostics: parsed.diagnostics,
-          });
+          };
+          if (typeof cache?.setMany === "function") {
+            pendingWrites.push([key, record]);
+          } else {
+            await writeCache(cache, key, record);
+          }
         }
         prepared.filesIndexed += 1;
       }
       progress({ phase: "index", completed: index + 1, total: orderedFiles.length });
+    }
+
+    if (pendingWrites.length > 0 && typeof cache?.setMany === "function") {
+      try {
+        await cache.setMany(pendingWrites);
+      } catch {
+        // Cache persistence is optional; indexing must not depend on it.
+      }
     }
 
     prepared.functions.sort(compareFunctions);
