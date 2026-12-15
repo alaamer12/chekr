@@ -459,7 +459,10 @@ export default defineChecker({
     expect(quiet.stderr).toBe("");
     expect(JSON.parse(quiet.stdout).status).toBe("passed");
 
-    const progress = await executeCli(["run", "--progress"], { cwd, isTTY: false });
+    const progress = await executeCli(["run", "--progress", "--no-cache"], {
+      cwd,
+      isTTY: false,
+    });
     expect(progress.stderr).toContain("[targets] resolve 1/1");
     expect(progress.stderr).toContain("[alpha] scan 1/1");
     expect(JSON.parse(progress.stdout).status).toBe("passed");

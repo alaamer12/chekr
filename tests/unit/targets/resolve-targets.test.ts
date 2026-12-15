@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ChekrIndexStore } from "../../../src/core/cache/sqlite-store.ts";
 import { resolveTargets } from "../../../src/core/targets/resolve-targets.ts";
 import { toAbsolutePath } from "../../../src/types/index.ts";
 import { must } from "../../support/must.ts";
@@ -45,22 +46,26 @@ describe("resolveTargets full selection", () => {
       "outside.js": "outside\n",
     });
 
-    const result = await resolveTargets(
-      {
-        source: {
-          root: "src",
-          include: ["**/*.{js,ts}" as never],
-          exclude: ["**/skip.js" as never, "drop.js" as never],
-          gitignore: true,
-        },
+    const store = await ChekrIndexStore.open(toAbsolutePath(cwd));
+    const options = { cwd: toAbsolutePath(cwd), store };
+    const targetDefinitions = {
+      source: {
+        root: "src",
+        include: ["**/*.{js,ts}" as never],
+        exclude: ["**/skip.js" as never, "drop.js" as never],
+        gitignore: true,
       },
-      { source: "full" },
-      { cwd: toAbsolutePath(cwd) },
-    );
+    };
+
+    const result = await resolveTargets(targetDefinitions, { source: "full" }, options);
 
     expect(result["source"]?.map((file) => file.path)).toEqual(["keep.js", "nested/keep.ts"]);
     expect(result["source"]?.map((file) => file.status)).toEqual(["present", "present"]);
-    expect(result["source"]?.map((file) => file.changed)).toEqual([false, false]);
+    expect(result["source"]?.map((file) => file.changed)).toEqual([true, true]);
+
+    const second = await resolveTargets(targetDefinitions, { source: "full" }, options);
+    expect(second["source"]?.map((file) => file.changed)).toEqual([false, false]);
+    await store.close();
     expect(result["source"]?.[0]?.text).toBe("export const keep = true;\n");
     expect(result["source"]?.[0]?.contentHash).toBe(
       createHash("sha256").update("export const keep = true;\n").digest("hex"),
