@@ -325,12 +325,12 @@ function pairIssue(left, right, match) {
 
 export default defineChecker({
   name: "function-duplication",
-  description: "Find fuzzy, whole-function, and sub-block duplication with the Snduk pipeline",
+  description: "Find fuzzy, whole-function, and sub-block duplication",
   parameters: {
     config: {
       type: "json",
       default: checkerConfig(),
-      description: "Pipeline overrides merged with the Snduk defaults and 0.85 report threshold",
+      description: "Pipeline overrides merged with the built-in defaults and 0.85 report threshold",
       validate: validateConfigOverrides,
     },
   },

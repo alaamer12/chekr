@@ -255,14 +255,14 @@ Importing `@chekr/cli` has no side effects.
 
 ## Documentation
 
-- [Configuration](docs/CONFIG.md)
-- [CLI](docs/CLI.md)
-- [Rule authoring](docs/RULE_AUTHORING.md)
-- [Contributing](docs/CONTRIBUTING.md)
-- [Internal architecture](docs/internal/ARCHITECTURE.md)
-- [Minimal example](examples/minimal/)
-- [Duplication pipeline example](examples/duplication/)
-- [Migrated Snduk checker suite](examples/snduk-migration/)
+The full documentation index lives in [docs/README.md](docs/README.md). Key entry points:
+
+- [Configuration](docs/CONFIG.md) — targets, checkers, profiles, invocations
+- [CLI reference](docs/CLI.md) — commands, flags, output formats, exit codes
+- [Checker authoring](docs/RULE_AUTHORING.md) — `defineChecker` in TypeScript & JavaScript
+- [Benchmarks](docs/BENCHMARKS.md) — measured cold/warm run times and reproduction
+- [Contributing](docs/CONTRIBUTING.md) — setup, gates, and architecture rules
+- [Internal architecture](docs/internal/ARCHITECTURE.md) — package layout and execution model
 
 ## vNext breaking changes
 

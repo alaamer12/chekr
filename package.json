@@ -38,13 +38,13 @@
     "README.md"
   ],
   "scripts": {
-    "lint": "biome check --error-on-warnings src tests examples",
-    "lint:fix": "biome check --write --error-on-warnings src tests examples",
+    "lint": "biome check --error-on-warnings src tests scripts",
+    "lint:fix": "biome check --write --error-on-warnings src tests scripts",
     "test": "bun run test:all",
     "test:all": "vitest run",
     "typecheck": "tsgo -p tsconfig.typecheck.json --noEmit",
     "verify:pack": "node scripts/verify-cli-pack.mjs",
-    "smoke": "cd examples/minimal && node ../../dist/bin.js run",
+    "bench": "node scripts/bench.mjs --run",
     "verify": "bun run lint && bun run typecheck && bun run build && bun run test:all",
     "build": "tsgo -p tsconfig.json"
   },

@@ -14,7 +14,7 @@ import checker from "../fixtures/duplication/index.ts";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const fixtureDirectory = resolve(testDirectory, "../fixtures/duplication");
-const exampleDirectory = resolve(testDirectory, "../../examples/duplication");
+const exampleDirectory = resolve(testDirectory, "../fixtures/duplication-example");
 const temporaryDirectories = [];
 
 const sourceFiles = {
@@ -541,7 +541,7 @@ export function fallback(items) {
     expect(resolved.checkers).toHaveLength(1);
     expect(resolved.checkers[0]).toMatchObject({
       name: "function-duplication",
-      module: "../../tests/fixtures/duplication",
+      module: "../duplication",
       target: "source",
       definition: { name: "function-duplication" },
       params: {
